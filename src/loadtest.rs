@@ -10,13 +10,16 @@ use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
 use tokio::time::Instant;
 
-/// The gateway to test.
+/// The server to test: the gateway, or a model server directly.
 #[derive(Debug, Clone)]
 pub struct Target {
-    /// Gateway address, such as `http://127.0.0.1:8080`.
+    /// Address without `/v1`, such as `http://127.0.0.1:8080`.
     pub url: String,
     pub model: String,
     pub api_key: Option<String>,
+    /// Sent only when set. The gateway adds this itself and refuses it from a
+    /// client, so set it only when talking to a model server directly.
+    pub reasoning_effort: Option<String>,
 }
 
 /// One request.
@@ -144,12 +147,17 @@ async fn exchange(
     started: Instant,
     sample: &mut Sample,
 ) -> Result<(), String> {
-    let body = json!({
+    let mut body = json!({
         "model": target.model,
         "stream": true,
         "max_tokens": max_tokens,
+        // Answers of a similar length in every run.
+        "temperature": 0,
         "messages": [{ "role": "user", "content": prompt(sample.number) }],
     });
+    if let Some(effort) = &target.reasoning_effort {
+        body["reasoning_effort"] = json!(effort);
+    }
     let request = client
         .post(format!("{}/v1/chat/completions", target.url))
         .json(&body);
@@ -200,16 +208,18 @@ async fn exchange(
     Err("answer cut off".to_string())
 }
 
-/// Sends `requests` requests, `concurrency` of them at once.
+/// Sends `requests` requests, `concurrency` of them at once. They are numbered
+/// from `first`, and the number is part of the prompt.
 pub async fn run_level(
     client: &Client,
     target: &Target,
+    first: usize,
     requests: usize,
     concurrency: usize,
     max_tokens: u32,
 ) -> Level {
     let started = Instant::now();
-    let mut samples: Vec<Sample> = stream::iter(0..requests)
+    let mut samples: Vec<Sample> = stream::iter(first..first + requests)
         .map(|number| {
             let (client, target) = (client.clone(), target.clone());
             async move { send_one(&client, &target, number, max_tokens).await }
@@ -223,6 +233,186 @@ pub async fn run_level(
         samples,
         wall: started.elapsed(),
     }
+}
+
+/// One level sent both ways, once in each round.
+#[derive(Debug)]
+pub struct Comparison {
+    pub concurrency: usize,
+    pub direct: Vec<Level>,
+    pub gateway: Vec<Level>,
+}
+
+/// Keeps the prompts of different runs apart, so that a model server cannot
+/// reuse the work of an earlier run.
+const NUMBERS_PER_RUN: usize = 3000;
+
+/// Sends the same load directly to the model server and through the gateway.
+/// Which one goes first changes every round, so that a slow drift of the
+/// machine affects both.
+#[allow(clippy::too_many_arguments)]
+pub async fn compare(
+    client: &Client,
+    direct: &Target,
+    gateway: &Target,
+    first: usize,
+    rounds: usize,
+    requests: usize,
+    concurrency: usize,
+    max_tokens: u32,
+) -> Comparison {
+    let mut comparison = Comparison {
+        concurrency,
+        direct: Vec::new(),
+        gateway: Vec::new(),
+    };
+    for round in 0..rounds {
+        let order = if round % 2 == 0 {
+            [true, false]
+        } else {
+            [false, true]
+        };
+        for (position, is_direct) in order.into_iter().enumerate() {
+            let number = first + (round * 2 + position) * NUMBERS_PER_RUN;
+            let target = if is_direct { direct } else { gateway };
+            let level = run_level(client, target, number, requests, concurrency, max_tokens).await;
+            if is_direct {
+                comparison.direct.push(level);
+            } else {
+                comparison.gateway.push(level);
+            }
+        }
+    }
+    comparison
+}
+
+/// All rounds of one path as one level.
+fn merge(concurrency: usize, rounds: &[Level]) -> Level {
+    Level {
+        concurrency,
+        samples: rounds.iter().flat_map(|l| l.samples.clone()).collect(),
+        wall: rounds.iter().map(|l| l.wall).sum(),
+    }
+}
+
+fn tokens_per_answer(level: &Level) -> Option<f64> {
+    let ok: Vec<&Sample> = level.samples.iter().filter(|s| s.outcome == "ok").collect();
+    let pieces: u64 = ok.iter().map(|s| s.pieces).sum();
+    (!ok.is_empty()).then(|| pieces as f64 / ok.len() as f64)
+}
+
+/// "What the gateway adds" to one time, over all rounds and then the lowest and
+/// highest single round.
+fn added(comparison: &Comparison, time: fn(&Summary) -> Option<f64>) -> (String, String) {
+    let difference = |direct: &Level, gateway: &Level| -> Option<f64> {
+        Some(time(&summarize(gateway))? - time(&summarize(direct))?)
+    };
+    let all = difference(
+        &merge(comparison.concurrency, &comparison.direct),
+        &merge(comparison.concurrency, &comparison.gateway),
+    );
+    let mut rounds: Vec<f64> = comparison
+        .direct
+        .iter()
+        .zip(&comparison.gateway)
+        .filter_map(|(direct, gateway)| difference(direct, gateway))
+        .collect();
+    rounds.sort_by(f64::total_cmp);
+    let range = match (rounds.first(), rounds.last()) {
+        (Some(low), Some(high)) => format!("{low:+.0} to {high:+.0}"),
+        _ => "-".to_string(),
+    };
+    (
+        all.map_or_else(|| "-".to_string(), |v| format!("{v:+.0}")),
+        range,
+    )
+}
+
+/// A Markdown report of direct against gateway.
+pub fn compare_report(
+    model: &str,
+    about: Option<&Value>,
+    max_tokens: u32,
+    comparisons: &[Comparison],
+) -> String {
+    let mut out = String::from("# Direct to the model server, or through InferMesh\n\n");
+    let _ = writeln!(out, "- Model: `{model}`");
+    let _ = writeln!(out, "- Longest answer asked for: {max_tokens} tokens");
+    if let Some(about) = about {
+        let _ = writeln!(
+            out,
+            "- InferMesh: requests at once per server: {}",
+            about["slots_per_worker"]
+        );
+    }
+    out.push_str(
+        "\n| At once | Path | OK | Failed | First word p50 (ms) | First word p95 (ms) \
+         | Total p50 (ms) | Total p95 (ms) | Tokens per answer | Tokens/s |\n\
+         |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|\n",
+    );
+    for comparison in comparisons {
+        for (path, rounds) in [
+            ("direct", &comparison.direct),
+            ("InferMesh", &comparison.gateway),
+        ] {
+            let level = merge(comparison.concurrency, rounds);
+            let s = summarize(&level);
+            let _ = writeln!(
+                out,
+                "| {} | {path} | {} | {} | {} | {} | {} | {} | {} | {:.1} |",
+                s.concurrency,
+                s.ok,
+                s.failed,
+                number_or_dash(s.first_token_p50),
+                number_or_dash(s.first_token_p95),
+                number_or_dash(s.total_p50),
+                number_or_dash(s.total_p95),
+                number_or_dash(tokens_per_answer(&level)),
+                s.pieces_per_second,
+            );
+        }
+    }
+
+    out.push_str(
+        "\n## What InferMesh adds (InferMesh minus direct, milliseconds)\n\n\
+         | At once | First word p50 | Single rounds | Total p50 | Single rounds |\n\
+         |---:|---:|---:|---:|---:|\n",
+    );
+    for comparison in comparisons {
+        let (first, first_range) = added(comparison, |s| s.first_token_p50);
+        let (total, total_range) = added(comparison, |s| s.total_p50);
+        let _ = writeln!(
+            out,
+            "| {} | {first} | {first_range} | {total} | {total_range} |",
+            comparison.concurrency
+        );
+    }
+    out.push_str(
+        "\nIf the single rounds are on both sides of zero, the difference is too small to \
+         tell from chance. When more requests are sent at once than InferMesh may run, \
+         its times include its waiting line.\n",
+    );
+    out
+}
+
+/// One line for each request of both paths.
+pub fn compare_csv(comparisons: &[Comparison]) -> String {
+    let mut out = String::from(
+        "path,round,concurrency,request,outcome,queue_wait_ms,first_token_ms,total_ms,pieces\n",
+    );
+    for comparison in comparisons {
+        for (path, rounds) in [
+            ("direct", &comparison.direct),
+            ("gateway", &comparison.gateway),
+        ] {
+            for (round, level) in rounds.iter().enumerate() {
+                for line in csv(std::slice::from_ref(level)).lines().skip(1) {
+                    let _ = writeln!(out, "{path},{},{line}", round + 1);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Nearest-rank percentile. `None` when there are no values.

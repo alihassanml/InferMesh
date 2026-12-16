@@ -19,7 +19,7 @@ waiting line, three policies, simulator and comparison, retries, circuit breaker
 metrics at `/metrics`, graceful shutdown, a web page and a speed test for real models.
 
 On 16 December 2026, 50 tests passed on Windows 11 on Arm and one question was answered through
-Magnitude. The web page and speed test are newer and have not been compiled yet.
+Magnitude. The web page and speed test were added afterwards and have run there with a real model.
 
 **Result so far (simulated):** the workload-aware policy did not beat least in-flight. See
 [the report](results/REPORT.md) and the [limitations](docs/limitations.md).
@@ -51,6 +51,15 @@ cargo run --release --bin loadtest
 
 It sends 20 requests with 1, 4 and 8 at once and writes `results/real/summary.md`.
 Change this with `--requests`, `--concurrency "1,2"`, `--max-tokens` and `--out`.
+To see what the gateway costs, measure the model server directly and through InferMesh:
+
+```sh
+cargo run --release --bin loadtest -- --direct http://127.0.0.1:10100/inference
+```
+
+It takes turns between the two and writes `results/compare/summary.md`. Give InferMesh at
+least 4 slots (`INFERMESH_MAX_IN_FLIGHT=4`), or its waiting line is part of the difference.
+
 When there are more requests than the model server can run, they wait in line: set
 `INFERMESH_QUEUE_WAIT_SECS=300` on the gateway (the Magnitude script does this).
 

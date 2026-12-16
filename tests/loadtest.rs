@@ -7,7 +7,10 @@ use std::sync::Arc;
 use infermesh::{
     backend::echo::EchoBackend,
     config::{Config, Secret},
-    loadtest::{client, csv, first_model, report, run_level, status, summarize, Target},
+    loadtest::{
+        client, compare, compare_csv, compare_report, csv, first_model, report, run_level, status,
+        summarize, Target,
+    },
     server::{router, AppState},
 };
 
@@ -24,6 +27,7 @@ fn target(url: String, model: &str, api_key: Option<&str>) -> Target {
         url,
         model: model.to_string(),
         api_key: api_key.map(str::to_string),
+        reasoning_effort: None,
     }
 }
 
@@ -34,7 +38,7 @@ async fn measures_every_request() {
     assert_eq!(first_model(&client, &url, None).await.unwrap(), "echo");
     let target = target(url, "echo", None);
 
-    let level = run_level(&client, &target, 12, 4, 32).await;
+    let level = run_level(&client, &target, 0, 12, 4, 32).await;
 
     assert_eq!(level.samples.len(), 12);
     let summary = summarize(&level);
@@ -51,7 +55,15 @@ async fn measures_every_request() {
 #[tokio::test]
 async fn says_why_a_request_failed() {
     let url = start(Config::default()).await;
-    let level = run_level(&client().unwrap(), &target(url, "missing", None), 2, 1, 8).await;
+    let level = run_level(
+        &client().unwrap(),
+        &target(url, "missing", None),
+        0,
+        2,
+        1,
+        8,
+    )
+    .await;
 
     assert_eq!(summarize(&level).failed, 2);
     assert_eq!(level.samples[0].outcome, "http 404 model_not_found");
@@ -67,9 +79,38 @@ async fn sends_the_api_key() {
     .await;
     let client = client().unwrap();
 
-    let refused = run_level(&client, &target(url.clone(), "echo", None), 1, 1, 8).await;
-    let allowed = run_level(&client, &target(url, "echo", Some(key)), 1, 1, 8).await;
+    let refused = run_level(&client, &target(url.clone(), "echo", None), 0, 1, 1, 8).await;
+    let allowed = run_level(&client, &target(url, "echo", Some(key)), 0, 1, 1, 8).await;
 
     assert_eq!(refused.samples[0].outcome, "http 401 invalid_api_key");
     assert_eq!(allowed.samples[0].outcome, "ok");
+}
+
+#[tokio::test]
+async fn compares_two_paths() {
+    let url = start(Config::default()).await;
+    let client = client().unwrap();
+    // Two addresses of the same gateway stand in for the two paths.
+    let same = target(url, "echo", None);
+
+    let comparison = compare(&client, &same, &same, 0, 2, 4, 2, 16).await;
+
+    assert_eq!((comparison.direct.len(), comparison.gateway.len()), (2, 2));
+    let all = std::slice::from_ref(&comparison);
+    let text = compare_report("echo", None, 16, all);
+    assert!(text.contains("| 2 | direct | 8 | 0 |"), "{text}");
+    assert!(text.contains("| 2 | InferMesh | 8 | 0 |"), "{text}");
+    assert_eq!(compare_csv(all).lines().count(), 17);
+}
+
+#[tokio::test]
+async fn reasoning_effort_is_sent_only_when_set() {
+    let url = start(Config::default()).await;
+    let mut direct = target(url, "echo", None);
+    direct.reasoning_effort = Some("none".to_string());
+
+    // The gateway refuses fields it does not know, which shows it was sent.
+    let level = run_level(&client().unwrap(), &direct, 0, 1, 1, 8).await;
+
+    assert_eq!(level.samples[0].outcome, "http 400 invalid_request");
 }
