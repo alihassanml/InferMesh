@@ -4,7 +4,7 @@
 //! first-in, first-out line of limited size. Dropping the permit frees the slot.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -12,9 +12,75 @@ use std::{
 use futures_util::future::join_all;
 use tokio::sync::{oneshot, OnceCell};
 
-use crate::backend::{HealthStatus, InferenceBackend};
+use crate::{
+    backend::{HealthStatus, InferenceBackend},
+    policy::{Candidate, Policy, PolicyKind},
+};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+/// Weight of the newest value in the two moving averages.
+const OUTPUT_ALPHA: f64 = 0.1;
+const SPEED_ALPHA: f64 = 0.2;
+/// Very short answers give unreliable speed measurements.
+const MIN_TOKENS_FOR_SPEED: u64 = 5;
+
+/// How the answer length of a new request is guessed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputEstimate {
+    /// The average of recent answers, never above `max_tokens`.
+    Average,
+    /// The request's `max_tokens`.
+    MaxTokens,
+}
+
+impl std::str::FromStr for OutputEstimate {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "average" => Ok(Self::Average),
+            "max-tokens" => Ok(Self::MaxTokens),
+            _ => Err(()),
+        }
+    }
+}
+
+/// Settings for the token cost of a request.
+#[derive(Debug, Clone, Copy)]
+pub struct CostSettings {
+    /// How expensive a prompt token is compared with an answer token.
+    pub input_weight: f64,
+    pub estimate: OutputEstimate,
+    /// Answer length assumed before any answer has finished.
+    pub default_output: f64,
+    /// Tokens per second assumed before a worker was measured.
+    pub start_speed: f64,
+}
+
+impl Default for CostSettings {
+    fn default() -> Self {
+        Self {
+            input_weight: 0.2,
+            estimate: OutputEstimate::Average,
+            default_output: 128.0,
+            start_speed: 20.0,
+        }
+    }
+}
+
+/// The size of one request. Zero `max_output_tokens` means unknown.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct JobSize {
+    pub input_tokens: u64,
+    pub max_output_tokens: u32,
+}
+
+/// The work a request still adds to its worker.
+#[derive(Debug, Clone, Copy, Default)]
+struct Cost {
+    input: f64,
+    output: f64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmitError {
@@ -30,6 +96,9 @@ struct WorkerState {
     /// The last list the worker gave. Kept while it is unhealthy.
     models: Vec<String>,
     active: usize,
+    outstanding: f64,
+    /// Zero until measured.
+    speed: f64,
 }
 
 impl WorkerState {
@@ -41,6 +110,7 @@ impl WorkerState {
 struct Waiter {
     id: u64,
     model: String,
+    size: JobSize,
     grant: oneshot::Sender<Permit>,
 }
 
@@ -48,6 +118,9 @@ struct State {
     workers: Vec<WorkerState>,
     queue: VecDeque<Waiter>,
     next_id: u64,
+    policy: Box<dyn Policy>,
+    /// Average answer length of each model.
+    output: HashMap<String, f64>,
 }
 
 /// Why no worker can serve `model` now, even with a free slot.
@@ -69,6 +142,7 @@ pub struct Scheduler {
     backends: Vec<Arc<dyn InferenceBackend>>,
     max_in_flight: usize,
     queue_size: usize,
+    costs: CostSettings,
     state: Mutex<State>,
     checked: OnceCell<()>,
 }
@@ -79,15 +153,39 @@ impl Scheduler {
         max_in_flight: usize,
         queue_size: usize,
     ) -> Arc<Self> {
+        let policy = PolicyKind::LeastInFlight.build();
+        Self::with_policy(backends, max_in_flight, queue_size, policy)
+    }
+
+    pub fn with_policy(
+        backends: Vec<Arc<dyn InferenceBackend>>,
+        max_in_flight: usize,
+        queue_size: usize,
+        policy: Box<dyn Policy>,
+    ) -> Arc<Self> {
+        let costs = CostSettings::default();
+        Self::with_settings(backends, max_in_flight, queue_size, policy, costs)
+    }
+
+    pub fn with_settings(
+        backends: Vec<Arc<dyn InferenceBackend>>,
+        max_in_flight: usize,
+        queue_size: usize,
+        policy: Box<dyn Policy>,
+        costs: CostSettings,
+    ) -> Arc<Self> {
         let workers = backends.iter().map(|_| WorkerState::default()).collect();
         Arc::new(Self {
             backends,
             max_in_flight,
             queue_size,
+            costs,
             state: Mutex::new(State {
                 workers,
                 queue: VecDeque::new(),
                 next_id: 0,
+                policy,
+                output: HashMap::new(),
             }),
             checked: OnceCell::new(),
         })
@@ -97,29 +195,91 @@ impl Scheduler {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn free_worker(&self, state: &State, model: &str) -> Option<usize> {
-        // Phase 4 takes the first free worker. Policies come in phase 5.
-        state
+    fn cost(&self, state: &State, model: &str, size: JobSize) -> Cost {
+        let limit = match size.max_output_tokens {
+            0 => f64::INFINITY,
+            tokens => f64::from(tokens),
+        };
+        let expected = match self.costs.estimate {
+            OutputEstimate::MaxTokens if limit.is_finite() => limit,
+            _ => state
+                .output
+                .get(model)
+                .copied()
+                .unwrap_or(self.costs.default_output)
+                .min(limit),
+        };
+        Cost {
+            input: self.costs.input_weight * size.input_tokens as f64,
+            output: expected,
+        }
+    }
+
+    /// Asks the policy to choose among healthy workers with a free slot, and
+    /// books the request on the chosen one.
+    fn assign(&self, state: &mut State, model: &str, size: JobSize) -> Option<(usize, Cost)> {
+        let cost = self.cost(state, model, size);
+        let candidates: Vec<Candidate> = state
             .workers
             .iter()
-            .position(|w| w.healthy && w.serves(model) && w.active < self.max_in_flight)
+            .enumerate()
+            .filter(|(_, w)| w.healthy && w.serves(model) && w.active < self.max_in_flight)
+            .map(|(worker, w)| Candidate {
+                worker,
+                active: w.active,
+                outstanding: w.outstanding,
+                speed: if w.speed > 0.0 {
+                    w.speed
+                } else {
+                    self.costs.start_speed
+                },
+            })
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        let total = cost.input + cost.output;
+        let chosen = state.policy.choose(&candidates, total);
+        tracing::debug!(
+            policy = state.policy.name(),
+            chosen,
+            request_cost = total,
+            ?candidates,
+            "routed"
+        );
+        state.workers[chosen].active += 1;
+        state.workers[chosen].outstanding += total;
+        Some((chosen, cost))
+    }
+
+    fn permit(self: &Arc<Self>, worker: usize, model: String, cost: Cost) -> Permit {
+        Permit {
+            scheduler: self.clone(),
+            worker,
+            model,
+            left: cost,
+        }
     }
 
     /// Takes a slot or a place in the line. Never waits.
     pub fn enqueue(self: &Arc<Self>, model: &str) -> Result<Ticket, AdmitError> {
+        self.enqueue_sized(model, JobSize::default())
+    }
+
+    pub fn enqueue_sized(
+        self: &Arc<Self>,
+        model: &str,
+        size: JobSize,
+    ) -> Result<Ticket, AdmitError> {
         let (grant, receiver) = oneshot::channel();
         let mut state = self.lock();
         if let Some(error) = unservable(&state.workers, model) {
             return Err(error);
         }
-        if let Some(worker) = self.free_worker(&state, model) {
-            state.workers[worker].active += 1;
+        if let Some((worker, cost)) = self.assign(&mut state, model, size) {
             drop(state);
             // Cannot fail: we hold the receiver.
-            let _ = grant.send(Permit {
-                scheduler: self.clone(),
-                worker,
-            });
+            let _ = grant.send(self.permit(worker, model.to_string(), cost));
             return Ok(Ticket {
                 receiver,
                 _place: None,
@@ -133,6 +293,7 @@ impl Scheduler {
         state.queue.push_back(Waiter {
             id,
             model: model.to_string(),
+            size,
             grant,
         });
         Ok(Ticket {
@@ -149,11 +310,12 @@ impl Scheduler {
         let mut grants = Vec::new();
         let mut index = 0;
         while index < state.queue.len() {
-            match self.free_worker(&state, &state.queue[index].model) {
-                Some(worker) => {
-                    state.workers[worker].active += 1;
+            let model = state.queue[index].model.clone();
+            let size = state.queue[index].size;
+            match self.assign(&mut state, &model, size) {
+                Some((worker, cost)) => {
                     if let Some(waiter) = state.queue.remove(index) {
-                        grants.push((waiter.grant, worker));
+                        grants.push((waiter.grant, self.permit(worker, model, cost)));
                     }
                 }
                 None => index += 1,
@@ -162,11 +324,8 @@ impl Scheduler {
         // Send without the lock: a permit that is not received is dropped here,
         // and dropping it takes the lock.
         drop(state);
-        for (grant, worker) in grants {
-            let _ = grant.send(Permit {
-                scheduler: self.clone(),
-                worker,
-            });
+        for (grant, permit) in grants {
+            let _ = grant.send(permit);
         }
     }
 
@@ -254,6 +413,10 @@ impl Scheduler {
     pub fn active(&self, worker: usize) -> usize {
         self.lock().workers[worker].active
     }
+
+    pub fn outstanding(&self, worker: usize) -> f64 {
+        self.lock().workers[worker].outstanding
+    }
 }
 
 /// Up to a fifth of the interval, so that checks do not all happen together.
@@ -302,6 +465,8 @@ impl Drop for Place {
 pub struct Permit {
     scheduler: Arc<Scheduler>,
     worker: usize,
+    model: String,
+    left: Cost,
 }
 
 impl Permit {
@@ -311,6 +476,52 @@ impl Permit {
 
     pub fn backend(&self) -> Arc<dyn InferenceBackend> {
         self.scheduler.backends[self.worker].clone()
+    }
+
+    /// The prompt has been read.
+    pub fn first_token(&mut self) {
+        let done = std::mem::take(&mut self.left.input);
+        self.reduce(done);
+    }
+
+    /// One answer token has arrived.
+    pub fn token(&mut self) {
+        let done = self.left.output.min(1.0);
+        self.left.output -= done;
+        self.reduce(done);
+    }
+
+    fn reduce(&self, tokens: f64) {
+        if tokens > 0.0 {
+            let mut state = self.scheduler.lock();
+            let outstanding = &mut state.workers[self.worker].outstanding;
+            *outstanding = (*outstanding - tokens).max(0.0);
+        }
+    }
+
+    /// Learns from a finished answer. `generation` is the time from the first
+    /// token to the last, when it is known.
+    pub fn succeeded(&self, tokens: u64, generation: Option<Duration>) {
+        if tokens == 0 {
+            return;
+        }
+        let mut state = self.scheduler.lock();
+        let start = self.scheduler.costs.default_output;
+        let average = state.output.entry(self.model.clone()).or_insert(start);
+        *average += OUTPUT_ALPHA * (tokens as f64 - *average);
+
+        let seconds = generation.map_or(0.0, |time| time.as_secs_f64());
+        if tokens >= MIN_TOKENS_FOR_SPEED && seconds > 0.0 {
+            let worker = &mut state.workers[self.worker];
+            // Requests share the worker, so its total speed is about the speed
+            // of this one times the number running.
+            let measured = (tokens - 1) as f64 / seconds * worker.active as f64;
+            worker.speed = if worker.speed > 0.0 {
+                worker.speed + SPEED_ALPHA * (measured - worker.speed)
+            } else {
+                measured
+            };
+        }
     }
 }
 
@@ -323,8 +534,14 @@ impl std::fmt::Debug for Permit {
 impl Drop for Permit {
     fn drop(&mut self) {
         let mut state = self.scheduler.lock();
-        let active = &mut state.workers[self.worker].active;
-        *active = active.saturating_sub(1);
+        let worker = &mut state.workers[self.worker];
+        worker.active = worker.active.saturating_sub(1);
+        // Avoid a small remainder from rounding on an idle worker.
+        worker.outstanding = if worker.active == 0 {
+            0.0
+        } else {
+            (worker.outstanding - self.left.input - self.left.output).max(0.0)
+        };
         self.scheduler.dispatch(state);
     }
 }
@@ -433,5 +650,28 @@ mod tests {
             task.await.unwrap();
         }
         assert_eq!((s.active(0), s.active(1), s.queue_depth()), (0, 0, 0));
+    }
+
+    #[tokio::test]
+    async fn outstanding_tokens_go_down_and_return_to_zero() {
+        let s = scheduler(&[true], 2, 0).await;
+        let size = JobSize {
+            input_tokens: 100,
+            max_output_tokens: 50,
+        };
+        let mut permit = s
+            .enqueue_sized("echo", size)
+            .unwrap()
+            .wait(LONG)
+            .await
+            .unwrap();
+        // 100 prompt tokens at weight 0.2, and at most 50 answer tokens.
+        assert_eq!(s.outstanding(0), 70.0);
+        permit.first_token();
+        assert_eq!(s.outstanding(0), 50.0);
+        permit.token();
+        assert_eq!(s.outstanding(0), 49.0);
+        drop(permit);
+        assert_eq!(s.outstanding(0), 0.0);
     }
 }

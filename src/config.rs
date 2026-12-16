@@ -2,6 +2,11 @@
 
 use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
 
+use crate::{
+    policy::PolicyKind,
+    scheduler::{CostSettings, OutputEstimate},
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
     /// The fake backend. Needs no model.
@@ -38,6 +43,9 @@ pub struct Config {
     /// Time given to running requests when the server is stopping.
     pub shutdown_drain: Duration,
     pub backend: BackendKind,
+    pub policy: PolicyKind,
+    /// Used by the `workload-aware` policy.
+    pub costs: CostSettings,
     /// Requests one worker may run at a time. `None` means the default for
     /// the backend.
     pub max_in_flight: Option<usize>,
@@ -67,6 +75,8 @@ impl Default for Config {
             idle_timeout: Duration::from_secs(30),
             shutdown_drain: Duration::from_secs(30),
             backend: BackendKind::Echo,
+            policy: PolicyKind::LeastInFlight,
+            costs: CostSettings::default(),
             max_in_flight: None,
             queue_size: 100,
             queue_wait_timeout: Duration::from_secs(10),
@@ -145,6 +155,25 @@ impl Config {
                 "INFERMESH_HEALTH_INTERVAL_SECS",
                 defaults.health_interval.as_secs(),
             )?),
+            policy: parse(&lookup, "INFERMESH_POLICY", defaults.policy)?,
+            costs: CostSettings {
+                input_weight: parse(
+                    &lookup,
+                    "INFERMESH_INPUT_WEIGHT",
+                    defaults.costs.input_weight,
+                )?,
+                estimate: parse::<OutputEstimate>(
+                    &lookup,
+                    "INFERMESH_OUTPUT_ESTIMATE",
+                    defaults.costs.estimate,
+                )?,
+                default_output: parse(
+                    &lookup,
+                    "INFERMESH_DEFAULT_OUTPUT_TOKENS",
+                    defaults.costs.default_output,
+                )?,
+                start_speed: parse(&lookup, "INFERMESH_START_SPEED", defaults.costs.start_speed)?,
+            },
             backend: parse(&lookup, "INFERMESH_BACKEND", defaults.backend)?,
             backend_url: parse(&lookup, "INFERMESH_BACKEND_URL", defaults.backend_url)?,
             model: parse(&lookup, "INFERMESH_MODEL", defaults.model)?,
@@ -171,6 +200,17 @@ impl Config {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        let positive = |value: f64| value.is_finite() && value > 0.0;
+        if !(self.costs.input_weight.is_finite() && self.costs.input_weight >= 0.0)
+            || !positive(self.costs.default_output)
+            || !positive(self.costs.start_speed)
+        {
+            return Err(ConfigError(
+                "INFERMESH_INPUT_WEIGHT must be 0 or more; INFERMESH_DEFAULT_OUTPUT_TOKENS \
+                 and INFERMESH_START_SPEED must be above 0"
+                    .into(),
+            ));
+        }
         if self.slots_per_worker() == 0 {
             return Err(ConfigError(
                 "INFERMESH_MAX_IN_FLIGHT must be above 0".into(),
@@ -252,6 +292,9 @@ mod tests {
         assert!(bad("INFERMESH_REQUEST_TIMEOUT_SECS", "0").is_err());
         assert!(bad("INFERMESH_BACKEND", "unknown").is_err());
         assert!(bad("INFERMESH_MAX_IN_FLIGHT", "0").is_err());
+        assert!(bad("INFERMESH_START_SPEED", "0").is_err());
+        assert!(bad("INFERMESH_INPUT_WEIGHT", "NaN").is_err());
+        assert!(bad("INFERMESH_POLICY", "random").is_err());
         assert!(bad("INFERMESH_QUEUE_WAIT_SECS", "0").is_err());
         assert!(bad("INFERMESH_BACKEND_URL", "http://a,ftp://b").is_err());
         assert!(bad("INFERMESH_BACKEND_URL", "https://example.com").is_err());

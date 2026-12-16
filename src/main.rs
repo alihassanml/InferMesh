@@ -32,6 +32,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         address = %config.bind,
         backend = ?config.backend,
         workers = backends.len(),
+        policy = ?config.policy,
+        costs = ?config.costs,
         slots_per_worker = config.slots_per_worker(),
         queue_size = config.queue_size,
         "InferMesh is listening"

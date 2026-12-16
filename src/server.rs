@@ -2,7 +2,7 @@
 
 use std::{
     sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
@@ -30,12 +30,14 @@ use crate::{
     config::Config,
     envelope::{RequestEnvelope, RequestId},
     error::GatewayError,
-    scheduler::{AdmitError, Permit, Scheduler},
+    scheduler::{AdmitError, JobSize, Permit, Scheduler},
     state::{Lifecycle, RequestState},
     stream::StreamJob,
 };
 
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+/// Time spent in the waiting line.
+pub const QUEUE_WAIT_HEADER: HeaderName = HeaderName::from_static("x-queue-wait-ms");
 
 /// The two steps of stopping the server.
 #[derive(Clone, Default)]
@@ -60,7 +62,13 @@ impl AppState {
     }
 
     pub fn with_workers(backends: Vec<Arc<dyn InferenceBackend>>, config: Config) -> Self {
-        let scheduler = Scheduler::new(backends, config.slots_per_worker(), config.queue_size);
+        let scheduler = Scheduler::with_settings(
+            backends,
+            config.slots_per_worker(),
+            config.queue_size,
+            config.policy.build(),
+            config.costs,
+        );
         Self {
             scheduler,
             config: Arc::new(config),
@@ -82,9 +90,9 @@ pub fn router(state: AppState) -> Router {
 
 /// What the backend gave for one request.
 enum Answer {
-    Whole(ChatCompletionResponse),
+    Whole(ChatCompletionResponse, Duration),
     /// The first event has arrived; the rest is still to come.
-    Started(BackendEvent, BackendStream, Permit),
+    Started(BackendEvent, BackendStream, Permit, Duration),
 }
 
 async fn chat_completions(
@@ -109,11 +117,11 @@ async fn chat_completions(
                 }
             };
             match answer {
-                Ok(Answer::Whole(completion)) => {
+                Ok(Answer::Whole(completion, queue_wait)) => {
                     lifecycle.advance(RequestState::Succeeded);
-                    Json(completion).into_response()
+                    with_queue_wait(Json(completion).into_response(), queue_wait)
                 }
-                Ok(Answer::Started(first, rest, permit)) => {
+                Ok(Answer::Started(first, rest, permit, queue_wait)) => {
                     let job = StreamJob {
                         request_id: request_id.clone(),
                         model: envelope.model,
@@ -125,14 +133,15 @@ async fn chat_completions(
                         cancel_on_exit,
                         permit,
                     };
-                    (
+                    let response = (
                         [
                             (CONTENT_TYPE, "text/event-stream"),
                             (CACHE_CONTROL, "no-cache"),
                         ],
                         Body::from_stream(job.spawn(first, rest)),
                     )
-                        .into_response()
+                        .into_response();
+                    with_queue_wait(response, queue_wait)
                 }
                 Err(error) => {
                     lifecycle.fail(&error);
@@ -196,7 +205,13 @@ async fn run(
     lifecycle.advance(RequestState::Admitted);
     let ticket = state
         .scheduler
-        .enqueue(&envelope.model)
+        .enqueue_sized(
+            &envelope.model,
+            JobSize {
+                input_tokens: envelope.input_token_estimate,
+                max_output_tokens: envelope.max_output_tokens,
+            },
+        )
         .map_err(map_admit_error)?;
     lifecycle.advance(RequestState::Queued);
     let queued_at = Instant::now();
@@ -205,14 +220,16 @@ async fn run(
         .await
         .map_err(map_admit_error)?;
     lifecycle.advance(RequestState::Dispatched);
+    let queue_wait = queued_at.elapsed();
     tracing::info!(
         request_id = %envelope.id,
         worker = permit.worker(),
-        queue_wait_ms = queued_at.elapsed().as_millis(),
+        queue_wait_ms = queue_wait.as_millis(),
         "request dispatched"
     );
 
     let backend = permit.backend();
+    let worker = permit.worker();
     let generate = async {
         backend
             .generate(envelope.to_backend_request(), envelope.cancel.clone())
@@ -220,7 +237,7 @@ async fn run(
             .map_err(|error| {
                 // Do not send more work to a server that cannot be reached.
                 if error == BackendError::Unavailable {
-                    state.scheduler.mark_unhealthy(permit.worker());
+                    state.scheduler.mark_unhealthy(worker);
                 }
                 map_backend_error(error)
             })
@@ -244,7 +261,7 @@ async fn run(
         .await
         .map_err(|_| GatewayError::Timeout)??;
         lifecycle.advance(RequestState::Streaming);
-        return Ok(Answer::Started(first, rest, permit));
+        return Ok(Answer::Started(first, rest, permit, queue_wait));
     }
 
     let mut stream = generate.await?;
@@ -262,8 +279,10 @@ async fn run(
         }
     }
     let finish_reason = finish_reason.ok_or(GatewayError::Backend)?;
+    // Whole answers give no timing, and the length is only an estimate.
+    permit.succeeded((content.chars().count() as u64).div_ceil(4), None);
 
-    Ok(Answer::Whole(ChatCompletionResponse {
+    let completion = ChatCompletionResponse {
         id: format!("chatcmpl-{}", envelope.id),
         object: "chat.completion",
         created: unix_seconds(),
@@ -276,7 +295,8 @@ async fn run(
             },
             finish_reason: finish_reason.as_str(),
         }],
-    }))
+    };
+    Ok(Answer::Whole(completion, queue_wait))
 }
 
 fn unix_seconds() -> u64 {
@@ -321,6 +341,14 @@ async fn ready(State(state): State<AppState>) -> Response {
     let request_id = RequestId::generate();
     let response = problem.into_response_with_id(&request_id);
     with_request_id(response, &request_id)
+}
+
+fn with_queue_wait(mut response: Response, wait: Duration) -> Response {
+    let millis = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
+    response
+        .headers_mut()
+        .insert(QUEUE_WAIT_HEADER, HeaderValue::from(millis));
+    response
 }
 
 fn map_admit_error(error: AdmitError) -> GatewayError {

@@ -1,4 +1,6 @@
 /target
+# Large, and recreated exactly by the bench program.
+results/*/samples.csv
 .env
 .env.*
 .DS_Store

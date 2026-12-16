@@ -63,7 +63,7 @@ impl StreamJob {
             abort,
             mut lifecycle,
             cancel_on_exit: _cancel_on_exit,
-            permit: _permit,
+            mut permit,
         } = self;
         let chunk = |delta: Value, finish_reason: Value| {
             event(&json!({
@@ -80,7 +80,7 @@ impl StreamJob {
             // The client is gone. Dropping `lifecycle` records a cancellation.
             _ = sender.closed() => return,
             _ = abort.cancelled() => Err(GatewayError::ShuttingDown),
-            result = timeout_at(deadline, forward(first, rest, &sender, idle_timeout, chunk)) => {
+            result = timeout_at(deadline, forward(first, rest, &sender, idle_timeout, chunk, &mut permit)) => {
                 result.unwrap_or(Err(GatewayError::Timeout))
             }
         };
@@ -108,7 +108,12 @@ async fn forward(
     sender: &mpsc::Sender<String>,
     idle_timeout: Duration,
     chunk: impl Fn(Value, Value) -> String,
+    permit: &mut Permit,
 ) -> Result<(), GatewayError> {
+    // The first event is here, so the prompt has been read.
+    permit.first_token();
+    let started = Instant::now();
+    let mut tokens = 0;
     // A send fails only when the client has gone; `run` handles that case.
     let send = |text: String| async move { sender.send(text).await.is_ok() };
 
@@ -124,11 +129,17 @@ async fn forward(
     loop {
         match next {
             BackendEvent::Delta(text) => {
-                if !text.is_empty() && !send(chunk(json!({ "content": text }), Value::Null)).await {
-                    return Ok(());
+                if !text.is_empty() {
+                    // Servers send about one token in each piece.
+                    tokens += 1;
+                    permit.token();
+                    if !send(chunk(json!({ "content": text }), Value::Null)).await {
+                        return Ok(());
+                    }
                 }
             }
             BackendEvent::Done(reason) => {
+                permit.succeeded(tokens, Some(started.elapsed()));
                 send(chunk(json!({}), json!(reason.as_str()))).await;
                 send("data: [DONE]\n\n".to_string()).await;
                 return Ok(());

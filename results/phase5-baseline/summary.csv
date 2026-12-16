@@ -1,0 +1,49 @@
+scenario,load,rate_per_sec,policy,metric,median,min,max
+equal workers,0.5,0.3671,round-robin,ttft_p50_s,1.030,1.005,1.168
+equal workers,0.5,0.3671,round-robin,ttft_p95_s,23.778,22.269,26.410
+equal workers,0.5,0.3671,round-robin,total_p95_s,45.057,42.631,49.217
+equal workers,0.5,0.3671,round-robin,queue_wait_p95_s,0.000,0.000,0.000
+equal workers,0.5,0.3671,round-robin,failed_percent,0.000,0.000,0.000
+equal workers,0.5,0.3671,round-robin,output_tokens_per_s,28.485,25.099,29.572
+equal workers,0.5,0.3671,least-in-flight,ttft_p50_s,0.880,0.821,0.956
+equal workers,0.5,0.3671,least-in-flight,ttft_p95_s,22.023,20.508,23.774
+equal workers,0.5,0.3671,least-in-flight,total_p95_s,39.292,37.264,42.414
+equal workers,0.5,0.3671,least-in-flight,queue_wait_p95_s,0.000,0.000,0.000
+equal workers,0.5,0.3671,least-in-flight,failed_percent,0.000,0.000,0.000
+equal workers,0.5,0.3671,least-in-flight,output_tokens_per_s,28.438,25.102,30.526
+equal workers,0.8,0.5874,round-robin,ttft_p50_s,1.748,1.391,4.189
+equal workers,0.8,0.5874,round-robin,ttft_p95_s,36.277,31.350,45.641
+equal workers,0.8,0.5874,round-robin,total_p95_s,64.032,60.196,77.499
+equal workers,0.8,0.5874,round-robin,queue_wait_p95_s,5.239,0.000,10.681
+equal workers,0.8,0.5874,round-robin,failed_percent,0.000,0.000,0.000
+equal workers,0.8,0.5874,round-robin,output_tokens_per_s,43.172,39.899,45.285
+equal workers,0.8,0.5874,least-in-flight,ttft_p50_s,1.508,1.209,2.318
+equal workers,0.8,0.5874,least-in-flight,ttft_p95_s,33.314,27.432,41.689
+equal workers,0.8,0.5874,least-in-flight,total_p95_s,57.724,49.073,74.747
+equal workers,0.8,0.5874,least-in-flight,queue_wait_p95_s,3.818,0.000,9.418
+equal workers,0.8,0.5874,least-in-flight,failed_percent,0.000,0.000,0.000
+equal workers,0.8,0.5874,least-in-flight,output_tokens_per_s,43.332,39.398,46.519
+one half-speed worker,0.5,0.3059,round-robin,ttft_p50_s,1.793,1.578,2.318
+one half-speed worker,0.5,0.3059,round-robin,ttft_p95_s,26.798,23.033,31.764
+one half-speed worker,0.5,0.3059,round-robin,total_p95_s,51.703,44.717,54.839
+one half-speed worker,0.5,0.3059,round-robin,queue_wait_p95_s,0.000,0.000,0.000
+one half-speed worker,0.5,0.3059,round-robin,failed_percent,0.000,0.000,0.444
+one half-speed worker,0.5,0.3059,round-robin,output_tokens_per_s,23.017,20.417,25.324
+one half-speed worker,0.5,0.3059,least-in-flight,ttft_p50_s,1.171,1.056,1.476
+one half-speed worker,0.5,0.3059,least-in-flight,ttft_p95_s,24.595,21.221,27.758
+one half-speed worker,0.5,0.3059,least-in-flight,total_p95_s,44.084,40.861,46.544
+one half-speed worker,0.5,0.3059,least-in-flight,queue_wait_p95_s,0.000,0.000,0.000
+one half-speed worker,0.5,0.3059,least-in-flight,failed_percent,0.000,0.000,0.222
+one half-speed worker,0.5,0.3059,least-in-flight,output_tokens_per_s,23.471,20.700,25.034
+one half-speed worker,0.8,0.4895,round-robin,ttft_p50_s,3.072,2.007,3.638
+one half-speed worker,0.8,0.4895,round-robin,ttft_p95_s,44.659,28.144,46.251
+one half-speed worker,0.8,0.4895,round-robin,total_p95_s,73.105,53.723,77.644
+one half-speed worker,0.8,0.4895,round-robin,queue_wait_p95_s,7.082,0.000,13.423
+one half-speed worker,0.8,0.4895,round-robin,failed_percent,0.222,0.000,0.444
+one half-speed worker,0.8,0.4895,round-robin,output_tokens_per_s,34.286,30.771,38.227
+one half-speed worker,0.8,0.4895,least-in-flight,ttft_p50_s,2.743,1.852,2.950
+one half-speed worker,0.8,0.4895,least-in-flight,ttft_p95_s,35.465,27.689,44.701
+one half-speed worker,0.8,0.4895,least-in-flight,total_p95_s,63.716,51.509,78.402
+one half-speed worker,0.8,0.4895,least-in-flight,queue_wait_p95_s,5.324,0.000,12.832
+one half-speed worker,0.8,0.4895,least-in-flight,failed_percent,0.000,0.000,0.000
+one half-speed worker,0.8,0.4895,least-in-flight,output_tokens_per_s,34.444,32.662,39.150
