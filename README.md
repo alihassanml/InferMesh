@@ -18,8 +18,8 @@ client -> checks -> one bounded line -> policy -> model server
 waiting line, three policies, simulator and comparison, retries, circuit breaker, API key,
 metrics at `/metrics`, graceful shutdown, a web page and a speed test for real models.
 
-On 16 December 2026, 50 tests passed on Windows 11 on Arm and one question was answered through
-Magnitude. The web page and speed test were added afterwards and have run there with a real model.
+On 16 December 2026, all 60 tests passed on Windows 11 on Arm, and the gateway, web page and
+speed test ran there with a real model through Magnitude.
 
 **Result so far (simulated):** the workload-aware policy did not beat least in-flight. See
 [the report](results/REPORT.md) and the [limitations](docs/limitations.md).
