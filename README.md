@@ -16,14 +16,43 @@ client -> checks -> one bounded line -> policy -> model server
 
 **Built:** chat requests with and without streaming, Ollama-style backends, health checks,
 waiting line, three policies, simulator and comparison, retries, circuit breaker, API key,
-metrics at `/metrics`, graceful shutdown.
+metrics at `/metrics`, graceful shutdown, a web page and a speed test for real models.
 
-**The newest parts (retries, breaker, API key, metrics) have not been compiled yet.**
+On 16 December 2026, 50 tests passed on Windows 11 on Arm and one question was answered through
+Magnitude. The web page and speed test are newer and have not been compiled yet.
 
 **Result so far (simulated):** the workload-aware policy did not beat least in-flight. See
 [the report](results/REPORT.md) and the [limitations](docs/limitations.md).
 
 No licence has been chosen yet.
+
+## Web page
+
+Start the gateway and open <http://127.0.0.1:8080>. It has a chat, a dashboard and a
+small speed test. It is built into the program; there is nothing else to install.
+
+## Windows with Magnitude
+
+Keep Magnitude running, then:
+
+```powershell
+.\examples\start-magnitude.ps1
+```
+
+It lists the models, asks which one to use and starts the gateway.
+
+## Speed test with a real model
+
+With the gateway running, in a second terminal:
+
+```sh
+cargo run --release --bin loadtest
+```
+
+It sends 20 requests with 1, 4 and 8 at once and writes `results/real/summary.md`.
+Change this with `--requests`, `--concurrency "1,2"`, `--max-tokens` and `--out`.
+When there are more requests than the model server can run, they wait in line: set
+`INFERMESH_QUEUE_WAIT_SECS=300` on the gateway (the Magnitude script does this).
 
 ## Install Rust
 

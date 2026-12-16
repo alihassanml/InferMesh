@@ -39,6 +39,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         queue_size = config.queue_size,
         "InferMesh is listening"
     );
+    tracing::info!("web page: http://{}", config.bind);
 
     let drain = config.shutdown_drain;
     let health_interval = config.health_interval;

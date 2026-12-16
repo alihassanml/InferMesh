@@ -1,0 +1,137 @@
+:root {
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --ink: #17202b;
+  --muted: #647284;
+  --line: #d9dee5;
+  --accent: #2557d6;
+  --accent-ink: #ffffff;
+  --mine: #e7eefc;
+  --good: #1c7c4a;
+  --bad: #b3261e;
+  --wait: #b86e00;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11151b;
+    --card: #191f28;
+    --ink: #e6eaf0;
+    --muted: #93a0b1;
+    --line: #2b3441;
+    --accent: #6e9bff;
+    --accent-ink: #0b1220;
+    --mine: #202d47;
+    --good: #5fd39a;
+    --bad: #ff8a80;
+    --wait: #f0b45a;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+header, main, #keybar {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 12px 16px;
+}
+
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 15px; margin: 24px 0 8px; }
+nav { margin-left: auto; display: flex; gap: 4px; }
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary, nav button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.badge { border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font-size: 13px; }
+.badge.good { color: var(--good); border-color: var(--good); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+
+#keybar, .controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.controls { margin-bottom: 12px; }
+.controls label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+input[type="number"] { width: 90px; }
+#levels { width: 110px; }
+select { max-width: 340px; }
+
+#log {
+  height: calc(100vh - 320px);
+  min-height: 240px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.message { max-width: 85%; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.message.user { align-self: flex-end; background: var(--mine); }
+.message.assistant { align-self: flex-start; }
+.message .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.message .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.message .note.bad { color: var(--bad); }
+
+#send { display: flex; gap: 8px; margin-top: 8px; align-items: flex-end; }
+#send textarea { flex: 1; resize: vertical; }
+.buttons { display: flex; flex-direction: column; gap: 8px; }
+
+.muted { color: var(--muted); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.card b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.card span { color: var(--muted); font-size: 13px; }
+
+#graph {
+  width: 100%;
+  height: 120px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+#graph polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+#graph .running { stroke: var(--accent); }
+#graph .waiting { stroke: var(--wait); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 9px; margin: 0 4px 0 8px; }
+.dot.running { background: var(--accent); }
+.dot.waiting { background: var(--wait); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
+#speed { overflow-x: auto; }

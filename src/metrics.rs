@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use serde_json::{json, Map, Value};
+
 use crate::{scheduler::WorkerSnapshot, state::RequestState};
 
 /// Upper bounds of the histogram buckets, in seconds.
@@ -41,6 +43,13 @@ impl Histogram {
         self.count.fetch_add(1, Ordering::Relaxed);
         let micros = u64::try_from(value.as_micros()).unwrap_or(u64::MAX);
         self.sum_micros.fetch_add(micros, Ordering::Relaxed);
+    }
+
+    fn summary(&self) -> Value {
+        let count = self.count.load(Ordering::Relaxed);
+        let sum = self.sum_micros.load(Ordering::Relaxed) as f64 / 1_000_000.0;
+        let average = (count > 0).then(|| sum / count as f64);
+        json!({ "count": count, "average_seconds": average })
     }
 
     fn render(&self, out: &mut String, name: &str) {
@@ -78,6 +87,23 @@ impl Metrics {
 
     pub fn retried(&self) {
         self.retries.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The same totals for the web page.
+    pub fn summary(&self) -> Value {
+        let requests: Map<String, Value> = self
+            .outcomes
+            .iter()
+            .zip(OUTCOMES)
+            .map(|(counter, (_, name))| (name.to_string(), json!(counter.load(Ordering::Relaxed))))
+            .collect();
+        json!({
+            "requests": requests,
+            "retries": self.retries.load(Ordering::Relaxed),
+            "duration": self.duration.summary(),
+            "queue_wait": self.queue_wait.summary(),
+            "first_token": self.first_token.summary(),
+        })
     }
 
     pub fn render(&self, queue_depth: usize, workers: &[WorkerSnapshot]) -> String {

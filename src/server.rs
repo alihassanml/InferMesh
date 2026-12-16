@@ -35,6 +35,7 @@ use crate::{
     scheduler::{jitter, AdmitError, JobSize, Permit, Scheduler},
     state::{Lifecycle, RequestState},
     stream::StreamJob,
+    web,
 };
 
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -91,9 +92,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/models", get(list_models))
         .route("/metrics", get(metrics))
+        .route("/v1/status", get(status))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_key));
     Router::new()
         .merge(protected)
+        // The page holds no data: it asks for it with the key.
+        .merge(web::routes())
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .layer(body_limit)
@@ -121,6 +125,34 @@ async fn metrics(State(state): State<AppState>) -> Response {
         .metrics
         .render(state.scheduler.queue_depth(), &state.scheduler.snapshot());
     ([(CONTENT_TYPE, "text/plain; version=0.0.4")], text).into_response()
+}
+
+/// What the web page shows. No prompts and no answers.
+async fn status(State(state): State<AppState>) -> Response {
+    state.scheduler.ensure_checked().await;
+    let workers: Vec<_> = state
+        .scheduler
+        .snapshot()
+        .iter()
+        .map(|worker| {
+            json!({
+                "usable": worker.usable,
+                "active": worker.active,
+                "outstanding_tokens": worker.outstanding.round(),
+            })
+        })
+        .collect();
+    Json(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "policy": state.config.policy.build().name(),
+        "backend": format!("{:?}", state.config.backend).to_lowercase(),
+        "slots_per_worker": state.config.slots_per_worker(),
+        "queue_depth": state.scheduler.queue_depth(),
+        "queue_size": state.config.queue_size,
+        "workers": workers,
+        "totals": state.metrics.summary(),
+    }))
+    .into_response()
 }
 
 /// What the backend gave for one request.

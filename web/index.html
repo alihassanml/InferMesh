@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InferMesh</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <header>
+    <h1>InferMesh</h1>
+    <span id="ready" class="badge">checking…</span>
+    <nav>
+      <button type="button" data-tab="chat" class="on">Chat</button>
+      <button type="button" data-tab="dashboard">Dashboard</button>
+      <button type="button" data-tab="speed">Speed test</button>
+    </nav>
+  </header>
+
+  <form id="keybar" hidden>
+    <label for="key">This gateway needs an API key</label>
+    <input id="key" type="password" autocomplete="off">
+    <button type="submit">Use key</button>
+  </form>
+
+  <main>
+    <section id="chat">
+      <div class="controls">
+        <label>Model <select id="model"></select></label>
+        <label>Max tokens <input id="max" type="number" min="1" max="4096" value="512"></label>
+        <button type="button" id="clear">New chat</button>
+      </div>
+      <div id="log" aria-live="polite"></div>
+      <form id="send">
+        <textarea id="text" rows="3" aria-label="Your message"
+          placeholder="Ask something. Enter sends, Shift+Enter starts a new line."></textarea>
+        <div class="buttons">
+          <button type="submit" id="go" class="primary">Send</button>
+          <button type="button" id="stop" hidden>Stop</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="dashboard" hidden>
+      <p id="about" class="muted">No data yet.</p>
+      <div id="cards" class="cards"></div>
+      <h2>Running and waiting, last 2 minutes</h2>
+      <svg id="graph" viewBox="0 0 600 120" preserveAspectRatio="none" role="img"
+        aria-label="Running and waiting requests over time"></svg>
+      <p class="muted"><span class="dot running"></span>running
+        <span class="dot waiting"></span>waiting <span id="peak"></span></p>
+      <h2>Model servers</h2>
+      <table>
+        <thead><tr><th>Server</th><th>State</th><th>Running</th><th>Tokens still to do</th></tr></thead>
+        <tbody id="workers"></tbody>
+      </table>
+    </section>
+
+    <section id="speed" hidden>
+      <p class="muted">Sends test requests from this page to the model in the Chat tab.
+        A browser sends at most 6 at once. For more, use the <code>loadtest</code> program.</p>
+      <div class="controls">
+        <label>Requests per level <input id="requests" type="number" min="1" max="200" value="10"></label>
+        <label>At once <input id="levels" type="text" value="1,4"></label>
+        <label>Max tokens <input id="speedmax" type="number" min="1" max="4096" value="64"></label>
+        <button type="button" id="run" class="primary">Run</button>
+        <button type="button" id="halt" hidden>Stop</button>
+        <button type="button" id="save" hidden>Download CSV</button>
+      </div>
+      <p id="progress" aria-live="polite"></p>
+      <table>
+        <thead><tr>
+          <th>At once</th><th>OK</th><th>Failed</th>
+          <th>First word p50</th><th>First word p95</th>
+          <th>Total p50</th><th>Total p95</th><th>Tokens/s</th>
+        </tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>

@@ -16,6 +16,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # Quick benchmark check: the simulator still runs from start to end.
+      - run: cargo run --release --bin bench -- target/bench-smoke round-robin least-in-flight workload-aware
   audit:
     runs-on: ubuntu-latest
     steps:
