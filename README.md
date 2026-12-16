@@ -3,22 +3,27 @@
 A gateway that sits in front of AI model servers, built to compare scheduling
 policies fairly. The design is in [InferMesh_Design_v1.1.md](InferMesh_Design_v1.1.md).
 
-## Status: phase 6
+Apps often send AI requests of very different sizes to a few model servers. InferMesh
+queues them, picks a server, streams the answer back, and lets you compare routing policies.
 
-**Built:** request checks, error format, request states, backend interface, a fake
-"echo" backend, an Ollama adapter, normal and streaming chat requests,
-timeouts, graceful shutdown, several workers with health checks, and one
-limited waiting line with a slot limit per worker, three routing policies, a
-simulator and a comparison program.
+```
+client -> checks -> one bounded line -> policy -> model server
+                                          |
+            retries, circuit breaker, health checks, metrics
+```
 
-**Result so far (simulated):** the workload-aware policy did not beat least
-in-flight. See [the report](results/REPORT.md).
+## Status
 
-**Not built yet:** circuit breaker, retries, metrics,
-benchmarks.
+**Built:** chat requests with and without streaming, Ollama-style backends, health checks,
+waiting line, three policies, simulator and comparison, retries, circuit breaker, API key,
+metrics at `/metrics`, graceful shutdown.
 
-Tested on 16 December 2026 with Rust 1.100.1 on macOS: 43 tests pass, and the
-format and Clippy checks are clean.
+**The newest parts (retries, breaker, API key, metrics) have not been compiled yet.**
+
+**Result so far (simulated):** the workload-aware policy did not beat least in-flight. See
+[the report](results/REPORT.md) and the [limitations](docs/limitations.md).
+
+No licence has been chosen yet.
 
 ## Install Rust
 
@@ -114,4 +119,8 @@ Choose with `INFERMESH_POLICY`: `round-robin`, `least-in-flight` (default) or
 | `INFERMESH_OUTPUT_ESTIMATE` | `average` (or `max-tokens`) |
 | `INFERMESH_DEFAULT_OUTPUT_TOKENS` | `128` |
 | `INFERMESH_START_SPEED` | `20` tokens per second |
+| `INFERMESH_API_KEY` | not set (at least 16 characters) |
+| `INFERMESH_MAX_RETRIES` | `1` |
+| `INFERMESH_BREAKER_FAILURES` | `3` |
+| `INFERMESH_BREAKER_COOLDOWN_SECS` | `30` |
 | `RUST_LOG` | `info` |

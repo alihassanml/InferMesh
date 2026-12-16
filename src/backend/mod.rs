@@ -48,8 +48,12 @@ pub enum BackendEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendError {
+    /// Could not be reached or is busy. Safe to try again.
     Unavailable,
+    /// Failed, or answered with something unexpected.
     Protocol,
+    /// The server says the request itself is wrong.
+    Rejected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

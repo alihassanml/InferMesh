@@ -7,16 +7,17 @@ use std::{
 
 use axum::{
     body::{Body, Bytes},
-    extract::{rejection::BytesRejection, DefaultBodyLimit, State},
+    extract::{rejection::BytesRejection, DefaultBodyLimit, Request, State},
     http::{
-        header::{CACHE_CONTROL, CONTENT_TYPE},
+        header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_TYPE},
         HeaderMap, HeaderName, HeaderValue, StatusCode,
     },
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use futures_util::StreamExt;
+use futures_util::{stream, StreamExt};
 use serde_json::json;
 use tokio::time::{timeout_at, Instant};
 use tokio_util::sync::CancellationToken;
@@ -30,12 +31,16 @@ use crate::{
     config::Config,
     envelope::{RequestEnvelope, RequestId},
     error::GatewayError,
-    scheduler::{AdmitError, JobSize, Permit, Scheduler},
+    metrics::Metrics,
+    scheduler::{jitter, AdmitError, JobSize, Permit, Scheduler},
     state::{Lifecycle, RequestState},
     stream::StreamJob,
 };
 
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+/// First pause before a retry. It doubles each time.
+const RETRY_BACKOFF: Duration = Duration::from_millis(100);
+
 /// Time spent in the waiting line.
 pub const QUEUE_WAIT_HEADER: HeaderName = HeaderName::from_static("x-queue-wait-ms");
 
@@ -53,6 +58,7 @@ pub struct AppState {
     pub scheduler: Arc<Scheduler>,
     pub config: Arc<Config>,
     pub shutdown: Shutdown,
+    pub metrics: Arc<Metrics>,
 }
 
 impl AppState {
@@ -69,8 +75,10 @@ impl AppState {
             config.policy.build(),
             config.costs,
         );
+        scheduler.set_breaker(config.breaker);
         Self {
             scheduler,
+            metrics: Arc::default(),
             config: Arc::new(config),
             shutdown: Shutdown::default(),
         }
@@ -79,13 +87,40 @@ impl AppState {
 
 pub fn router(state: AppState) -> Router {
     let body_limit = DefaultBodyLimit::max(state.config.max_body_bytes);
-    Router::new()
+    let protected = Router::new()
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/models", get(list_models))
+        .route("/metrics", get(metrics))
+        .route_layer(middleware::from_fn_with_state(state.clone(), require_key));
+    Router::new()
+        .merge(protected)
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
         .layer(body_limit)
         .with_state(state)
+}
+
+async fn require_key(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if let Some(key) = &state.config.api_key {
+        let allowed = request
+            .headers()
+            .get(AUTHORIZATION)
+            .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "))
+            .is_some_and(|given| key.matches(given));
+        if !allowed {
+            let request_id = request_id_from(request.headers());
+            let response = GatewayError::Unauthorized.into_response_with_id(&request_id);
+            return with_request_id(response, &request_id);
+        }
+    }
+    next.run(request).await
+}
+
+async fn metrics(State(state): State<AppState>) -> Response {
+    let text = state
+        .metrics
+        .render(state.scheduler.queue_depth(), &state.scheduler.snapshot());
+    ([(CONTENT_TYPE, "text/plain; version=0.0.4")], text).into_response()
 }
 
 /// What the backend gave for one request.
@@ -103,7 +138,7 @@ async fn chat_completions(
     let request_id = request_id_from(&headers);
     // If the client goes away, this function is dropped and `lifecycle` records
     // a cancellation.
-    let mut lifecycle = Lifecycle::new(request_id.clone());
+    let mut lifecycle = Lifecycle::new(request_id.clone()).with_metrics(state.metrics.clone());
 
     let response = match prepare(&state, &headers, body, &request_id, &mut lifecycle) {
         Ok(envelope) => {
@@ -196,6 +231,60 @@ fn prepare(
     ))
 }
 
+/// Why one try at a worker failed.
+struct Failure {
+    error: GatewayError,
+    /// Worth trying again.
+    transient: bool,
+    /// The worker's fault, for the circuit breaker.
+    counts: bool,
+}
+
+fn backend_failure(error: BackendError) -> Failure {
+    Failure {
+        transient: error == BackendError::Unavailable,
+        counts: error != BackendError::Rejected,
+        error: map_backend_error(error),
+    }
+}
+
+/// Calls the worker and waits for the first event. Nothing has been sent to the
+/// client yet, so a failure here can still be retried.
+async fn call(
+    state: &AppState,
+    envelope: &RequestEnvelope,
+    permit: &Permit,
+) -> Result<(BackendEvent, BackendStream), Failure> {
+    let backend = permit.backend();
+    let first_event = async {
+        let mut rest = backend
+            .generate(envelope.to_backend_request(), envelope.cancel.clone())
+            .await
+            .map_err(backend_failure)?;
+        let first = rest
+            .next()
+            .await
+            .ok_or_else(|| backend_failure(BackendError::Protocol))?
+            .map_err(backend_failure)?;
+        Ok::<_, Failure>((first, rest))
+    };
+    if !envelope.stream {
+        return first_event.await;
+    }
+    let first_by = envelope
+        .deadline
+        .min(Instant::now() + state.config.first_token_timeout);
+    match timeout_at(first_by, first_event).await {
+        Ok(result) => result,
+        // Not retried: a second slow generation would only add load.
+        Err(_) => Err(Failure {
+            error: GatewayError::Timeout,
+            transient: false,
+            counts: true,
+        }),
+    }
+}
+
 async fn run(
     state: &AppState,
     envelope: &RequestEnvelope,
@@ -203,82 +292,79 @@ async fn run(
 ) -> Result<Answer, GatewayError> {
     state.scheduler.ensure_checked().await;
     lifecycle.advance(RequestState::Admitted);
-    let ticket = state
-        .scheduler
-        .enqueue_sized(
-            &envelope.model,
-            JobSize {
-                input_tokens: envelope.input_token_estimate,
-                max_output_tokens: envelope.max_output_tokens,
-            },
-        )
-        .map_err(map_admit_error)?;
-    lifecycle.advance(RequestState::Queued);
-    let queued_at = Instant::now();
-    let permit = ticket
-        .wait(state.config.queue_wait_timeout)
-        .await
-        .map_err(map_admit_error)?;
-    lifecycle.advance(RequestState::Dispatched);
-    let queue_wait = queued_at.elapsed();
-    tracing::info!(
-        request_id = %envelope.id,
-        worker = permit.worker(),
-        queue_wait_ms = queue_wait.as_millis(),
-        "request dispatched"
-    );
-
-    let backend = permit.backend();
-    let worker = permit.worker();
-    let generate = async {
-        backend
-            .generate(envelope.to_backend_request(), envelope.cancel.clone())
-            .await
-            .map_err(|error| {
-                // Do not send more work to a server that cannot be reached.
-                if error == BackendError::Unavailable {
-                    state.scheduler.mark_unhealthy(worker);
-                }
-                map_backend_error(error)
-            })
+    let size = JobSize {
+        input_tokens: envelope.input_token_estimate,
+        max_output_tokens: envelope.max_output_tokens,
     };
+    let arrived = Instant::now();
+    let mut retries = 0;
+    let mut avoid = None;
+    let (permit, queue_wait, first, rest) = loop {
+        let ticket = state
+            .scheduler
+            .enqueue_avoiding(&envelope.model, size, avoid)
+            .map_err(map_admit_error)?;
+        lifecycle.advance(RequestState::Queued);
+        let permit = ticket
+            .wait(state.config.queue_wait_timeout)
+            .await
+            .map_err(map_admit_error)?;
+        lifecycle.advance(RequestState::Dispatched);
+        let queue_wait = arrived.elapsed();
+        tracing::info!(
+            request_id = %envelope.id,
+            worker = permit.worker(),
+            queue_wait_ms = queue_wait.as_millis(),
+            "request dispatched"
+        );
+
+        match call(state, envelope, &permit).await {
+            Ok((first, rest)) => break (permit, queue_wait, first, rest),
+            Err(failure) => {
+                if failure.counts {
+                    permit.failed();
+                }
+                if !failure.transient || retries >= state.config.max_retries {
+                    return Err(failure.error);
+                }
+                retries += 1;
+                avoid = Some(permit.worker());
+                drop(permit);
+                state.metrics.retried();
+                tracing::warn!(request_id = %envelope.id, retries, "trying again");
+                let pause = RETRY_BACKOFF * 2_u32.pow(retries - 1);
+                tokio::time::sleep(pause + jitter(pause)).await;
+            }
+        }
+    };
+    state.metrics.queue_wait.observe(queue_wait);
+    lifecycle.advance(RequestState::Streaming);
 
     if envelope.stream {
-        // Wait for the first event before sending the status line, so that a
-        // failure here still gets a proper HTTP error.
-        let first_by = envelope
-            .deadline
-            .min(Instant::now() + state.config.first_token_timeout);
-        let (first, rest) = timeout_at(first_by, async {
-            let mut stream = generate.await?;
-            let first = stream
-                .next()
-                .await
-                .ok_or(GatewayError::Backend)?
-                .map_err(map_backend_error)?;
-            Ok::<_, GatewayError>((first, stream))
-        })
-        .await
-        .map_err(|_| GatewayError::Timeout)??;
-        lifecycle.advance(RequestState::Streaming);
+        state.metrics.first_token.observe(arrived.elapsed());
         return Ok(Answer::Started(first, rest, permit, queue_wait));
     }
 
-    let mut stream = generate.await?;
-    lifecycle.advance(RequestState::Streaming);
-
+    let mut events = stream::iter([Ok(first)]).chain(rest);
     let mut content = String::new();
     let mut finish_reason = None;
-    while let Some(event) = stream.next().await {
-        match event.map_err(map_backend_error)? {
-            BackendEvent::Delta(text) => content.push_str(&text),
-            BackendEvent::Done(reason) => {
+    while let Some(event) = events.next().await {
+        match event {
+            Ok(BackendEvent::Delta(text)) => content.push_str(&text),
+            Ok(BackendEvent::Done(reason)) => {
                 finish_reason = Some(reason);
                 break;
             }
+            Err(error) => {
+                permit.failed();
+                return Err(map_backend_error(error));
+            }
         }
     }
-    let finish_reason = finish_reason.ok_or(GatewayError::Backend)?;
+    let Some(finish_reason) = finish_reason else {
+        permit.failed();
+        return Err(GatewayError::Backend);
+    };
     // Whole answers give no timing, and the length is only an estimate.
     permit.succeeded((content.chars().count() as u64).div_ceil(4), None);
 
@@ -364,6 +450,9 @@ fn map_backend_error(error: BackendError) -> GatewayError {
     match error {
         BackendError::Unavailable => GatewayError::NoEligibleWorker,
         BackendError::Protocol => GatewayError::Backend,
+        BackendError::Rejected => {
+            GatewayError::InvalidRequest("The model server refused the request.".to_string())
+        }
     }
 }
 

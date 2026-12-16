@@ -9,6 +9,7 @@ pub mod backend;
 pub mod config;
 pub mod envelope;
 pub mod error;
+pub mod metrics;
 pub mod policy;
 pub mod scheduler;
 pub mod server;

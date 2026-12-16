@@ -32,6 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         address = %config.bind,
         backend = ?config.backend,
         workers = backends.len(),
+        api_key_required = config.api_key.is_some(),
         policy = ?config.policy,
         costs = ?config.costs,
         slots_per_worker = config.slots_per_worker(),

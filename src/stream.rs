@@ -75,15 +75,26 @@ impl StreamJob {
             }))
         };
 
-        let outcome = tokio::select! {
+        let (outcome, worker_failed) = tokio::select! {
             biased;
             // The client is gone. Dropping `lifecycle` records a cancellation.
             _ = sender.closed() => return,
-            _ = abort.cancelled() => Err(GatewayError::ShuttingDown),
+            _ = abort.cancelled() => (Err(GatewayError::ShuttingDown), false),
             result = timeout_at(deadline, forward(first, rest, &sender, idle_timeout, chunk, &mut permit)) => {
-                result.unwrap_or(Err(GatewayError::Timeout))
+                match result {
+                    Ok(inner) => {
+                        let failed = inner.is_err();
+                        (inner, failed)
+                    }
+                    // The whole deadline passed: a long request or a slow client.
+                    Err(_) => (Err(GatewayError::Timeout), false),
+                }
             }
         };
+
+        if worker_failed {
+            permit.failed();
+        }
 
         match outcome {
             Ok(()) => {

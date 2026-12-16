@@ -119,7 +119,8 @@ impl OpenAiBackend {
             .send()
             .await
             .map_err(|error| {
-                if error.is_connect() {
+                // The request did not get an answer at all.
+                if error.is_connect() || error.is_request() {
                     BackendError::Unavailable
                 } else {
                     BackendError::Protocol
@@ -129,7 +130,11 @@ impl OpenAiBackend {
         if !status.is_success() {
             // The body is not logged: it could repeat the prompt.
             tracing::warn!(%status, "backend refused the request");
-            return Err(BackendError::Protocol);
+            return Err(match status.as_u16() {
+                429 | 502 | 503 | 504 => BackendError::Unavailable,
+                400..=499 => BackendError::Rejected,
+                _ => BackendError::Protocol,
+            });
         }
         Ok(response)
     }

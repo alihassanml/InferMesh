@@ -21,6 +21,7 @@ pub enum GatewayError {
     ShuttingDown,
     QueueFull,
     QueueTimeout,
+    Unauthorized,
 }
 
 impl GatewayError {
@@ -34,6 +35,7 @@ impl GatewayError {
                 StatusCode::SERVICE_UNAVAILABLE
             }
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Backend => StatusCode::BAD_GATEWAY,
         }
     }
@@ -48,6 +50,7 @@ impl GatewayError {
                 "service_unavailable"
             }
             Self::Timeout => "timeout_error",
+            Self::Unauthorized => "authentication_error",
             Self::Backend => "backend_error",
         }
     }
@@ -60,6 +63,7 @@ impl GatewayError {
             Self::ModelNotFound => "model_not_found",
             Self::NoEligibleWorker => "no_eligible_worker",
             Self::Timeout => "request_timeout",
+            Self::Unauthorized => "invalid_api_key",
             Self::Backend => "backend_failure",
             Self::ShuttingDown => "shutting_down",
             Self::QueueFull => "queue_full",
@@ -75,6 +79,7 @@ impl GatewayError {
             Self::ModelNotFound => "The requested model is not available.",
             Self::NoEligibleWorker => "No healthy worker is available for the requested model.",
             Self::Timeout => "The request took too long.",
+            Self::Unauthorized => "A valid API key is required.",
             Self::Backend => "The inference backend failed.",
             Self::ShuttingDown => "The server is shutting down.",
             Self::QueueFull => "The waiting line is full. Try again later.",

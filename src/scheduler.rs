@@ -10,7 +10,10 @@ use std::{
 };
 
 use futures_util::future::join_all;
-use tokio::sync::{oneshot, OnceCell};
+use tokio::{
+    sync::{oneshot, OnceCell},
+    time::Instant,
+};
 
 use crate::{
     backend::{HealthStatus, InferenceBackend},
@@ -68,6 +71,31 @@ impl Default for CostSettings {
     }
 }
 
+/// After this many failures in a row, a worker rests for `cooldown`. Then one
+/// request is tried, and only a success brings it fully back.
+#[derive(Debug, Clone, Copy)]
+pub struct Breaker {
+    pub failures: u32,
+    pub cooldown: Duration,
+}
+
+impl Default for Breaker {
+    fn default() -> Self {
+        Self {
+            failures: 3,
+            cooldown: Duration::from_secs(30),
+        }
+    }
+}
+
+/// The state of one worker, for metrics.
+#[derive(Debug, Clone, Copy)]
+pub struct WorkerSnapshot {
+    pub usable: bool,
+    pub active: usize,
+    pub outstanding: f64,
+}
+
 /// The size of one request. Zero `max_output_tokens` means unknown.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct JobSize {
@@ -99,9 +127,17 @@ struct WorkerState {
     outstanding: f64,
     /// Zero until measured.
     speed: f64,
+    /// Failed requests in a row.
+    failures: u32,
+    /// The circuit breaker is open until then.
+    open_until: Option<Instant>,
 }
 
 impl WorkerState {
+    fn resting(&self) -> bool {
+        self.open_until.is_some_and(|until| Instant::now() < until)
+    }
+
     fn serves(&self, model: &str) -> bool {
         self.models.iter().any(|known| known == model)
     }
@@ -121,16 +157,20 @@ struct State {
     policy: Box<dyn Policy>,
     /// Average answer length of each model.
     output: HashMap<String, f64>,
+    breaker: Breaker,
 }
 
 /// Why no worker can serve `model` now, even with a free slot.
 fn unservable(workers: &[WorkerState], model: &str) -> Option<AdmitError> {
-    if workers.iter().any(|w| w.healthy && w.serves(model)) {
+    if workers
+        .iter()
+        .any(|w| w.healthy && !w.resting() && w.serves(model))
+    {
         return None;
     }
     let might_serve_later = workers
         .iter()
-        .any(|w| !w.healthy && (w.models.is_empty() || w.serves(model)));
+        .any(|w| (!w.healthy && w.models.is_empty()) || w.serves(model));
     Some(if might_serve_later {
         AdmitError::NoEligibleWorker
     } else {
@@ -186,6 +226,7 @@ impl Scheduler {
                 next_id: 0,
                 policy,
                 output: HashMap::new(),
+                breaker: Breaker::default(),
             }),
             checked: OnceCell::new(),
         })
@@ -193,6 +234,17 @@ impl Scheduler {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn set_breaker(&self, breaker: Breaker) {
+        self.lock().breaker = breaker;
+    }
+
+    /// Fails the waiting requests nobody can serve, then fills free slots.
+    fn settle(self: &Arc<Self>, mut state: MutexGuard<'_, State>) {
+        let State { workers, queue, .. } = &mut *state;
+        queue.retain(|waiter| unservable(workers, &waiter.model).is_none());
+        self.dispatch(state);
     }
 
     fn cost(&self, state: &State, model: &str, size: JobSize) -> Cost {
@@ -217,13 +269,22 @@ impl Scheduler {
 
     /// Asks the policy to choose among healthy workers with a free slot, and
     /// books the request on the chosen one.
-    fn assign(&self, state: &mut State, model: &str, size: JobSize) -> Option<(usize, Cost)> {
+    fn assign(
+        &self,
+        state: &mut State,
+        model: &str,
+        size: JobSize,
+        avoid: Option<usize>,
+    ) -> Option<(usize, Cost)> {
         let cost = self.cost(state, model, size);
-        let candidates: Vec<Candidate> = state
+        let limit = state.breaker.failures;
+        let mut candidates: Vec<Candidate> = state
             .workers
             .iter()
             .enumerate()
             .filter(|(_, w)| w.healthy && w.serves(model) && w.active < self.max_in_flight)
+            // A worker that rested gets one trial request at a time.
+            .filter(|(_, w)| !w.resting() && (w.failures < limit || w.active == 0))
             .map(|(worker, w)| Candidate {
                 worker,
                 active: w.active,
@@ -235,6 +296,10 @@ impl Scheduler {
                 },
             })
             .collect();
+        // A retry goes elsewhere when another worker is free.
+        if candidates.len() > 1 {
+            candidates.retain(|c| Some(c.worker) != avoid);
+        }
         if candidates.is_empty() {
             return None;
         }
@@ -271,12 +336,22 @@ impl Scheduler {
         model: &str,
         size: JobSize,
     ) -> Result<Ticket, AdmitError> {
+        self.enqueue_avoiding(model, size, None)
+    }
+
+    /// Like `enqueue_sized`, but prefers any worker other than `avoid`.
+    pub fn enqueue_avoiding(
+        self: &Arc<Self>,
+        model: &str,
+        size: JobSize,
+        avoid: Option<usize>,
+    ) -> Result<Ticket, AdmitError> {
         let (grant, receiver) = oneshot::channel();
         let mut state = self.lock();
         if let Some(error) = unservable(&state.workers, model) {
             return Err(error);
         }
-        if let Some((worker, cost)) = self.assign(&mut state, model, size) {
+        if let Some((worker, cost)) = self.assign(&mut state, model, size, avoid) {
             drop(state);
             // Cannot fail: we hold the receiver.
             let _ = grant.send(self.permit(worker, model.to_string(), cost));
@@ -312,7 +387,7 @@ impl Scheduler {
         while index < state.queue.len() {
             let model = state.queue[index].model.clone();
             let size = state.queue[index].size;
-            match self.assign(&mut state, &model, size) {
+            match self.assign(&mut state, &model, size, None) {
                 Some((worker, cost)) => {
                     if let Some(waiter) = state.queue.remove(index) {
                         grants.push((waiter.grant, self.permit(worker, model, cost)));
@@ -331,7 +406,7 @@ impl Scheduler {
 
     fn set_health(self: &Arc<Self>, worker: usize, healthy: bool, models: Vec<String>) {
         let mut state = self.lock();
-        let State { workers, queue, .. } = &mut *state;
+        let State { workers, .. } = &mut *state;
         if workers[worker].healthy != healthy {
             if healthy {
                 tracing::info!(worker, "worker is usable");
@@ -344,8 +419,7 @@ impl Scheduler {
             workers[worker].models = models;
         }
         // Waiting requests that nobody can serve now fail at once.
-        queue.retain(|waiter| unservable(workers, &waiter.model).is_none());
-        self.dispatch(state);
+        self.settle(state);
     }
 
     /// Stops using a worker until its next good health check.
@@ -406,6 +480,18 @@ impl Scheduler {
         models
     }
 
+    pub fn snapshot(&self) -> Vec<WorkerSnapshot> {
+        self.lock()
+            .workers
+            .iter()
+            .map(|w| WorkerSnapshot {
+                usable: w.healthy && !w.resting(),
+                active: w.active,
+                outstanding: w.outstanding,
+            })
+            .collect()
+    }
+
     pub fn queue_depth(&self) -> usize {
         self.lock().queue.len()
     }
@@ -420,7 +506,7 @@ impl Scheduler {
 }
 
 /// Up to a fifth of the interval, so that checks do not all happen together.
-fn jitter(interval: Duration) -> Duration {
+pub(crate) fn jitter(interval: Duration) -> Duration {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.subsec_nanos());
@@ -499,13 +585,28 @@ impl Permit {
         }
     }
 
+    /// The worker failed this request.
+    pub fn failed(&self) {
+        let mut state = self.scheduler.lock();
+        let breaker = state.breaker;
+        let worker = &mut state.workers[self.worker];
+        worker.failures = worker.failures.saturating_add(1);
+        if worker.failures >= breaker.failures {
+            worker.open_until = Some(Instant::now() + breaker.cooldown);
+            tracing::warn!(worker = self.worker, "worker rests after repeated failures");
+        }
+        self.scheduler.settle(state);
+    }
+
     /// Learns from a finished answer. `generation` is the time from the first
     /// token to the last, when it is known.
     pub fn succeeded(&self, tokens: u64, generation: Option<Duration>) {
+        let mut state = self.scheduler.lock();
+        state.workers[self.worker].failures = 0;
+        state.workers[self.worker].open_until = None;
         if tokens == 0 {
             return;
         }
-        let mut state = self.scheduler.lock();
         let start = self.scheduler.costs.default_output;
         let average = state.output.entry(self.model.clone()).or_insert(start);
         *average += OUTPUT_ALPHA * (tokens as f64 - *average);

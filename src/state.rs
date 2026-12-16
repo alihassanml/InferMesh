@@ -1,6 +1,10 @@
 //! Request states. Every request ends in exactly one final state.
 
-use crate::{envelope::RequestId, error::GatewayError};
+use std::sync::Arc;
+
+use tokio::time::Instant;
+
+use crate::{envelope::RequestId, error::GatewayError, metrics::Metrics};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestState {
@@ -41,7 +45,8 @@ impl RequestState {
             Rejected => matches!(self, Validating | Admitted),
             Validating => self == Received,
             Admitted => self == Validating,
-            Queued => self == Admitted,
+            // A retry goes from `Dispatched` back into the line.
+            Queued => matches!(self, Admitted | Dispatched),
             Dispatched => self == Queued,
             Streaming => self == Dispatched,
             Succeeded => self == Streaming,
@@ -56,6 +61,8 @@ impl RequestState {
 pub struct Lifecycle {
     id: RequestId,
     state: RequestState,
+    started: Instant,
+    metrics: Option<Arc<Metrics>>,
 }
 
 impl Lifecycle {
@@ -63,7 +70,15 @@ impl Lifecycle {
         Self {
             id,
             state: RequestState::Received,
+            started: Instant::now(),
+            metrics: None,
         }
+    }
+
+    /// Counts the final state of this request.
+    pub fn with_metrics(mut self, metrics: Arc<Metrics>) -> Self {
+        self.metrics = Some(metrics);
+        self
     }
 
     pub fn state(&self) -> RequestState {
@@ -79,6 +94,9 @@ impl Lifecycle {
         self.state = next;
         if next.is_final() {
             tracing::info!(request_id = %self.id, state = ?next, "request finished");
+            if let Some(metrics) = &self.metrics {
+                metrics.finished(next, self.started.elapsed());
+            }
         }
         true
     }
