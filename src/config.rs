@@ -1,0 +1,176 @@
+//! Settings, read from environment variables and checked at startup.
+
+use std::{fmt, net::SocketAddr, str::FromStr, time::Duration};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackendKind {
+    /// The fake backend. Needs no model.
+    Echo,
+    Ollama,
+}
+
+impl FromStr for BackendKind {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "echo" => Ok(Self::Echo),
+            "ollama" => Ok(Self::Ollama),
+            _ => Err(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// Address to listen on. Local only by default.
+    pub bind: SocketAddr,
+    pub max_body_bytes: usize,
+    /// Used when a request gives no `max_tokens`.
+    pub default_max_tokens: u32,
+    /// Largest `max_tokens` a request may ask for.
+    pub max_output_tokens: u32,
+    pub request_timeout: Duration,
+    pub backend: BackendKind,
+    /// Address of the model server. Only used by the `ollama` backend.
+    pub backend_url: String,
+    /// The only model offered by the `ollama` backend. The default is a
+    /// CPU-only copy (see the README).
+    pub model: String,
+    /// Model thinking: "none" turns it off.
+    pub reasoning_effort: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::from(([127, 0, 0, 1], 8080)),
+            max_body_bytes: 1024 * 1024,
+            default_max_tokens: 1024,
+            max_output_tokens: 4096,
+            request_timeout: Duration::from_secs(300),
+            backend: BackendKind::Echo,
+            backend_url: "http://127.0.0.1:11434".to_string(),
+            model: "qwen-cpu:4b".to_string(),
+            reasoning_effort: "none".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigError(String);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "configuration error: {}", self.0)
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+impl Config {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// Same as `from_env`, but the source of values can be replaced in tests.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let defaults = Self::default();
+        let config = Self {
+            bind: parse(&lookup, "INFERMESH_BIND", defaults.bind)?,
+            max_body_bytes: parse(&lookup, "INFERMESH_MAX_BODY_BYTES", defaults.max_body_bytes)?,
+            default_max_tokens: parse(
+                &lookup,
+                "INFERMESH_DEFAULT_MAX_TOKENS",
+                defaults.default_max_tokens,
+            )?,
+            max_output_tokens: parse(
+                &lookup,
+                "INFERMESH_MAX_OUTPUT_TOKENS",
+                defaults.max_output_tokens,
+            )?,
+            request_timeout: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_REQUEST_TIMEOUT_SECS",
+                defaults.request_timeout.as_secs(),
+            )?),
+            backend: parse(&lookup, "INFERMESH_BACKEND", defaults.backend)?,
+            backend_url: parse(&lookup, "INFERMESH_BACKEND_URL", defaults.backend_url)?,
+            model: parse(&lookup, "INFERMESH_MODEL", defaults.model)?,
+            reasoning_effort: parse(
+                &lookup,
+                "INFERMESH_REASONING_EFFORT",
+                defaults.reasoning_effort,
+            )?,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.max_body_bytes == 0 {
+            return Err(ConfigError(
+                "INFERMESH_MAX_BODY_BYTES must be above 0".into(),
+            ));
+        }
+        if self.default_max_tokens == 0 || self.default_max_tokens > self.max_output_tokens {
+            return Err(ConfigError(
+                "INFERMESH_DEFAULT_MAX_TOKENS must be above 0 and not above \
+                 INFERMESH_MAX_OUTPUT_TOKENS"
+                    .into(),
+            ));
+        }
+        if self.request_timeout.is_zero() {
+            return Err(ConfigError(
+                "INFERMESH_REQUEST_TIMEOUT_SECS must be above 0".into(),
+            ));
+        }
+        // HTTPS support is not compiled in yet.
+        if !self.backend_url.starts_with("http://") {
+            return Err(ConfigError(
+                "INFERMESH_BACKEND_URL must start with http://".into(),
+            ));
+        }
+        if self.model.trim().is_empty() {
+            return Err(ConfigError("INFERMESH_MODEL must not be empty".into()));
+        }
+        Ok(())
+    }
+}
+
+fn parse<T: FromStr>(
+    lookup: &impl Fn(&str) -> Option<String>,
+    name: &str,
+    default: T,
+) -> Result<T, ConfigError> {
+    match lookup(name) {
+        None => Ok(default),
+        Some(value) => value
+            .parse()
+            .map_err(|_| ConfigError(format!("{name} has an invalid value: {value:?}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_listen_only_on_this_computer() {
+        let config = Config::from_lookup(|_| None).unwrap();
+        assert!(config.bind.ip().is_loopback());
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        let bad = |key: &'static str, value: &'static str| {
+            Config::from_lookup(move |name| (name == key).then(|| value.to_string()))
+        };
+        assert!(bad("INFERMESH_BIND", "not-an-address").is_err());
+        assert!(bad("INFERMESH_MAX_BODY_BYTES", "0").is_err());
+        assert!(bad("INFERMESH_DEFAULT_MAX_TOKENS", "999999").is_err());
+        assert!(bad("INFERMESH_REQUEST_TIMEOUT_SECS", "0").is_err());
+        assert!(bad("INFERMESH_BACKEND", "unknown").is_err());
+        assert!(bad("INFERMESH_BACKEND_URL", "https://example.com").is_err());
+    }
+}
