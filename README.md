@@ -3,17 +3,21 @@
 A gateway that sits in front of AI model servers, built to compare scheduling
 policies fairly. The design is in [InferMesh_Design_v1.1.md](InferMesh_Design_v1.1.md).
 
-## Status: phase 4
+## Status: phase 6
 
 **Built:** request checks, error format, request states, backend interface, a fake
 "echo" backend, an Ollama adapter, normal and streaming chat requests,
 timeouts, graceful shutdown, several workers with health checks, and one
-limited waiting line with a slot limit per worker.
+limited waiting line with a slot limit per worker, three routing policies, a
+simulator and a comparison program.
 
-**Not built yet:** routing policies (a request takes the first free worker), metrics,
+**Result so far (simulated):** the workload-aware policy did not beat least
+in-flight. See [the report](results/REPORT.md).
+
+**Not built yet:** circuit breaker, retries, metrics,
 benchmarks.
 
-Tested on 16 December 2026 with Rust 1.100.1 on macOS: 30 tests pass, and the
+Tested on 16 December 2026 with Rust 1.100.1 on macOS: 43 tests pass, and the
 format and Clippy checks are clean.
 
 ## Install Rust
@@ -79,6 +83,12 @@ A full line, or too long a wait, gives `503` with the code `queue_full` or
 10 seconds, so raise `INFERMESH_QUEUE_WAIT_SECS` if you send several requests
 at once.
 
+## Routing policies
+
+Choose with `INFERMESH_POLICY`: `round-robin`, `least-in-flight` (default) or
+`workload-aware`. To compare them on simulated workers, see
+[the report](results/REPORT.md).
+
 ## Settings
 
 | Variable | Default |
@@ -99,4 +109,9 @@ at once.
 | `INFERMESH_HEALTH_INTERVAL_SECS` | `5` |
 | `INFERMESH_MODEL` | `qwen-cpu:4b` |
 | `INFERMESH_REASONING_EFFORT` | `none` (no thinking) |
+| `INFERMESH_POLICY` | `least-in-flight` |
+| `INFERMESH_INPUT_WEIGHT` | `0.2` (workload-aware) |
+| `INFERMESH_OUTPUT_ESTIMATE` | `average` (or `max-tokens`) |
+| `INFERMESH_DEFAULT_OUTPUT_TOKENS` | `128` |
+| `INFERMESH_START_SPEED` | `20` tokens per second |
 | `RUST_LOG` | `info` |

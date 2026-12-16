@@ -1,0 +1,978 @@
+{
+  "assumed_slowdown_per_extra_request": 0.5,
+  "output_tokens_per_sec": 27.0,
+  "prompt_tokens_per_sec": 100.0,
+  "requests_per_run": 500,
+  "results": [
+    {
+      "load": 0.5,
+      "max": 1.168,
+      "median": 1.03,
+      "metric": "ttft_p50_s",
+      "min": 1.005,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 26.41,
+      "median": 23.778,
+      "metric": "ttft_p95_s",
+      "min": 22.269,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 49.217,
+      "median": 45.057,
+      "metric": "total_p95_s",
+      "min": 42.631,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 29.572222914216226,
+      "median": 28.485220703769155,
+      "metric": "output_tokens_per_s",
+      "min": 25.098865727028333,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.956,
+      "median": 0.88,
+      "metric": "ttft_p50_s",
+      "min": 0.821,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 23.774,
+      "median": 22.023,
+      "metric": "ttft_p95_s",
+      "min": 20.508,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 42.414,
+      "median": 39.292,
+      "metric": "total_p95_s",
+      "min": 37.264,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 30.525531102730113,
+      "median": 28.43811571406843,
+      "metric": "output_tokens_per_s",
+      "min": 25.102449930960294,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 1.219,
+      "median": 1.011,
+      "metric": "ttft_p50_s",
+      "min": 1.008,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 29.75,
+      "median": 26.327,
+      "metric": "ttft_p95_s",
+      "min": 25.552,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 50.204,
+      "median": 47.795,
+      "metric": "total_p95_s",
+      "min": 41.909,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 30.452988882116387,
+      "median": 28.02099600533017,
+      "metric": "output_tokens_per_s",
+      "min": 25.102750132422614,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 1.255,
+      "median": 1.111,
+      "metric": "ttft_p50_s",
+      "min": 1.017,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 30.288,
+      "median": 29.711,
+      "metric": "ttft_p95_s",
+      "min": 22.731,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 51.691,
+      "median": 45.753,
+      "metric": "total_p95_s",
+      "min": 39.578,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 29.559972956916095,
+      "median": 28.514594524019596,
+      "metric": "output_tokens_per_s",
+      "min": 25.097029881096105,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3671388101983003,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 4.189,
+      "median": 1.748,
+      "metric": "ttft_p50_s",
+      "min": 1.391,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 45.641,
+      "median": 36.277,
+      "metric": "ttft_p95_s",
+      "min": 31.35,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 77.499,
+      "median": 64.032,
+      "metric": "total_p95_s",
+      "min": 60.196,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 10.681,
+      "median": 5.239,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 45.28522159394078,
+      "median": 43.172357586460244,
+      "metric": "output_tokens_per_s",
+      "min": 39.898795121850014,
+      "policy": "round-robin",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 2.318,
+      "median": 1.508,
+      "metric": "ttft_p50_s",
+      "min": 1.209,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 41.689,
+      "median": 33.314,
+      "metric": "ttft_p95_s",
+      "min": 27.432,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 74.747,
+      "median": 57.724,
+      "metric": "total_p95_s",
+      "min": 49.073,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 9.418,
+      "median": 3.818,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 46.519059248390114,
+      "median": 43.33185006842659,
+      "metric": "output_tokens_per_s",
+      "min": 39.39753928260817,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 4.514,
+      "median": 3.223,
+      "metric": "ttft_p50_s",
+      "min": 1.424,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 46.66,
+      "median": 36.972,
+      "metric": "ttft_p95_s",
+      "min": 34.269,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 81.779,
+      "median": 62.974,
+      "metric": "total_p95_s",
+      "min": 60.607,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 14.592,
+      "median": 7.731,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 46.14244808347436,
+      "median": 43.249100788788375,
+      "metric": "output_tokens_per_s",
+      "min": 39.55905260675497,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 4.307,
+      "median": 2.985,
+      "metric": "ttft_p50_s",
+      "min": 1.496,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 47.29,
+      "median": 39.101,
+      "metric": "ttft_p95_s",
+      "min": 35.314,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 77.02,
+      "median": 69.08,
+      "metric": "total_p95_s",
+      "min": 60.828,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 15.697,
+      "median": 5.857,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.8,
+      "max": 47.113598489921344,
+      "median": 42.92397836306668,
+      "metric": "output_tokens_per_s",
+      "min": 39.467956939272604,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.5874220963172805,
+      "scenario": "equal workers"
+    },
+    {
+      "load": 0.5,
+      "max": 2.318,
+      "median": 1.7930000000000001,
+      "metric": "ttft_p50_s",
+      "min": 1.5779999999999998,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 31.764,
+      "median": 26.798,
+      "metric": "ttft_p95_s",
+      "min": 23.033,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 54.839,
+      "median": 51.703,
+      "metric": "total_p95_s",
+      "min": 44.717,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.4444444444444444,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 25.32403006292365,
+      "median": 23.017433843618363,
+      "metric": "output_tokens_per_s",
+      "min": 20.416864161900495,
+      "policy": "round-robin",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 1.476,
+      "median": 1.171,
+      "metric": "ttft_p50_s",
+      "min": 1.056,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 27.758,
+      "median": 24.595,
+      "metric": "ttft_p95_s",
+      "min": 21.221,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 46.544,
+      "median": 44.084,
+      "metric": "total_p95_s",
+      "min": 40.861,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.2222222222222222,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 25.03364521761181,
+      "median": 23.470706243019002,
+      "metric": "output_tokens_per_s",
+      "min": 20.69995646350416,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 1.49,
+      "median": 1.319,
+      "metric": "ttft_p50_s",
+      "min": 1.226,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 33.167,
+      "median": 27.566,
+      "metric": "ttft_p95_s",
+      "min": 25.007,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 54.256,
+      "median": 48.084,
+      "metric": "total_p95_s",
+      "min": 46.867,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 25.164338751700246,
+      "median": 23.708241161234888,
+      "metric": "output_tokens_per_s",
+      "min": 20.932540252469366,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 1.9489999999999998,
+      "median": 1.7570000000000001,
+      "metric": "ttft_p50_s",
+      "min": 1.522,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 32.687,
+      "median": 26.28,
+      "metric": "ttft_p95_s",
+      "min": 24.349,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 51.739,
+      "median": 45.975,
+      "metric": "total_p95_s",
+      "min": 41.686,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.5,
+      "max": 25.3444714307663,
+      "median": 23.573074950579517,
+      "metric": "output_tokens_per_s",
+      "min": 20.93457879942661,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.3059490084985836,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 3.638,
+      "median": 3.072,
+      "metric": "ttft_p50_s",
+      "min": 2.007,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 46.251,
+      "median": 44.659,
+      "metric": "ttft_p95_s",
+      "min": 28.144,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 77.644,
+      "median": 73.105,
+      "metric": "total_p95_s",
+      "min": 53.723,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 13.423,
+      "median": 7.082,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 0.4444444444444444,
+      "median": 0.2222222222222222,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 38.22670228759607,
+      "median": 34.2856387897952,
+      "metric": "output_tokens_per_s",
+      "min": 30.771094842581864,
+      "policy": "round-robin",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 2.95,
+      "median": 2.743,
+      "metric": "ttft_p50_s",
+      "min": 1.8519999999999999,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 44.701,
+      "median": 35.465,
+      "metric": "ttft_p95_s",
+      "min": 27.689,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 78.402,
+      "median": 63.716,
+      "metric": "total_p95_s",
+      "min": 51.509,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 12.832,
+      "median": 5.324,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 0.0,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 39.14999131230495,
+      "median": 34.44416631905446,
+      "metric": "output_tokens_per_s",
+      "min": 32.6619403644412,
+      "policy": "least-in-flight",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 4.534,
+      "median": 2.95,
+      "metric": "ttft_p50_s",
+      "min": 1.813,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 50.489,
+      "median": 45.243,
+      "metric": "ttft_p95_s",
+      "min": 37.796,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 76.264,
+      "median": 73.181,
+      "metric": "total_p95_s",
+      "min": 66.472,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 11.798,
+      "median": 8.861,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 0.2222222222222222,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 38.69763154423406,
+      "median": 36.49192891523345,
+      "metric": "output_tokens_per_s",
+      "min": 32.94293632017308,
+      "policy": "workload-aware",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 3.767,
+      "median": 3.441,
+      "metric": "ttft_p50_s",
+      "min": 2.077,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 46.881,
+      "median": 41.619,
+      "metric": "ttft_p95_s",
+      "min": 36.234,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 79.543,
+      "median": 68.587,
+      "metric": "total_p95_s",
+      "min": 63.93,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 13.407,
+      "median": 4.424,
+      "metric": "queue_wait_p95_s",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 0.2222222222222222,
+      "median": 0.0,
+      "metric": "failed_percent",
+      "min": 0.0,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    },
+    {
+      "load": 0.8,
+      "max": 39.266496972209346,
+      "median": 36.287595472653365,
+      "metric": "output_tokens_per_s",
+      "min": 33.139902186539054,
+      "policy": "workload-aware-known-lengths",
+      "rate_per_sec": 0.48951841359773374,
+      "scenario": "one half-speed worker"
+    }
+  ],
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "simulated": true,
+  "slots_per_worker": 4,
+  "warmup_requests": 50
+}
