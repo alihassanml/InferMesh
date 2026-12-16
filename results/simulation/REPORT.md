@@ -1,11 +1,13 @@
-# Routing comparison (phases 5 and 6)
+# Routing comparison (simulated)
 
 16 December 2026. **All results here are simulated.** No GPU, and no real multi-worker test.
 
 ## Answer
 
-**The workload-aware policy did not beat least in-flight.** By the rule in section 1.4 of the
-[design](../InferMesh_Design_v1.1.md), it won none of the four cases: two ended as "does not
+**The workload-aware policy did not beat least in-flight.** The rule was fixed before the first
+run: workload-aware wins only if its p95 time to first token is at least 10% lower, failures are
+at most 0.5 points higher, tokens per second at most 5% lower and p95 total time at most 10%
+higher. It won none of the four cases: two ended as "does not
 win" and two as "no clear difference". Knowing the answer lengths in advance did not make it
 win either. Keep `least-in-flight` as the default.
 
@@ -41,7 +43,7 @@ Middle value of 5 runs, with the range.
 | workload-aware | 1.0 (1.0-1.2) | 26.3 (25.6-29.8) | 47.8 (41.9-50.2) | 0.0 (0.0-0.0) | 0.0 (0.0-0.0) | 28.0 (25.1-30.5) |
 | workload-aware-known-lengths | 1.1 (1.0-1.3) | 29.7 (22.7-30.3) | 45.8 (39.6-51.7) | 0.0 (0.0-0.0) | 0.0 (0.0-0.0) | 28.5 (25.1-29.6) |
 
-Rule 1.4, workload-aware: **does not win: p95 TTFT not 10% lower, higher p95 total time**.
+Decision, workload-aware: **does not win: p95 TTFT not 10% lower, higher p95 total time**.
 Same rule with answer lengths known in advance: **does not win: p95 TTFT not 10% lower, higher p95 total time**.
 
 ### equal workers, 80% load (0.59 requests per second)
@@ -53,7 +55,7 @@ Same rule with answer lengths known in advance: **does not win: p95 TTFT not 10%
 | workload-aware | 3.2 (1.4-4.5) | 37.0 (34.3-46.7) | 63.0 (60.6-81.8) | 7.7 (0.0-14.6) | 0.0 (0.0-0.0) | 43.2 (39.6-46.1) |
 | workload-aware-known-lengths | 3.0 (1.5-4.3) | 39.1 (35.3-47.3) | 69.1 (60.8-77.0) | 5.9 (0.0-15.7) | 0.0 (0.0-0.0) | 42.9 (39.5-47.1) |
 
-Rule 1.4, workload-aware: **no clear difference**.
+Decision, workload-aware: **no clear difference**.
 Same rule with answer lengths known in advance: **no clear difference**.
 
 ### one half-speed worker, 50% load (0.31 requests per second)
@@ -65,7 +67,7 @@ Same rule with answer lengths known in advance: **no clear difference**.
 | workload-aware | 1.3 (1.2-1.5) | 27.6 (25.0-33.2) | 48.1 (46.9-54.3) | 0.0 (0.0-0.0) | 0.0 (0.0-0.0) | 23.7 (20.9-25.2) |
 | workload-aware-known-lengths | 1.8 (1.5-1.9) | 26.3 (24.3-32.7) | 46.0 (41.7-51.7) | 0.0 (0.0-0.0) | 0.0 (0.0-0.0) | 23.6 (20.9-25.3) |
 
-Rule 1.4, workload-aware: **no clear difference**.
+Decision, workload-aware: **no clear difference**.
 Same rule with answer lengths known in advance: **no clear difference**.
 
 ### one half-speed worker, 80% load (0.49 requests per second)
@@ -77,7 +79,7 @@ Same rule with answer lengths known in advance: **no clear difference**.
 | workload-aware | 3.0 (1.8-4.5) | 45.2 (37.8-50.5) | 73.2 (66.5-76.3) | 8.9 (0.0-11.8) | 0.0 (0.0-0.2) | 36.5 (32.9-38.7) |
 | workload-aware-known-lengths | 3.4 (2.1-3.8) | 41.6 (36.2-46.9) | 68.6 (63.9-79.5) | 4.4 (0.0-13.4) | 0.0 (0.0-0.2) | 36.3 (33.1-39.3) |
 
-Rule 1.4, workload-aware: **does not win: p95 TTFT not 10% lower, higher p95 total time**.
+Decision, workload-aware: **does not win: p95 TTFT not 10% lower, higher p95 total time**.
 Same rule with answer lengths known in advance: **no clear difference**.
 
 ## Time to choose a worker (16 workers, p99)
@@ -111,14 +113,15 @@ comparison above. Numbers are p95 TTFT in seconds, least in-flight / workload-aw
 - The slowdown value decides the outcome, and it is assumed. Measure it before trusting this.
 - p95 TTFT is mostly the time the long prompts take to be read (about 20 s), which routing
   cannot remove.
-- Real Ollama runs one request at a time by default, so these 4-slot workers are not this Mac.
-- Not measured: extra TTFT added by the gateway (the 10 ms limit in 1.4), and time between tokens.
-- Not simulated yet: worker timeouts, resets and crashes (phase 7).
+- Real Ollama runs one request at a time by default, so these 4-slot workers differ from the measurement machine.
+- Gateway overhead was measured separately (see [benchmarks](../../docs/benchmarks.md)). Time
+  between tokens was not measured.
+- Not simulated: worker timeouts, resets and crashes.
 
 ## Run it again
 
 ```sh
-RUST_LOG=off cargo run --release --bin bench -- results/phase6-workload-aware \
+RUST_LOG=off cargo run --release --bin bench -- results/simulation/workload-aware \
   round-robin least-in-flight workload-aware workload-aware-known-lengths
 ```
 

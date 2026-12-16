@@ -9,6 +9,6 @@
 | Least in-flight as default | The token-based policy did not win |
 | Retry only before the answer starts | No repeated or mixed output |
 | Breaker counts request failures, apart from health checks | A server can pass a health check and still fail requests |
-| No database, broker or dashboard | Not needed yet |
-| Licence | **Open** |
-| Project name | **Open**: other projects already use "InferMesh" |
+| No database or message broker | Not needed at this size |
+| Web page built into the program | Nothing extra to install or host |
+| MIT licence | Permissive and widely used |

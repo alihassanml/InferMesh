@@ -17,4 +17,5 @@
 This has had no independent security review.
 
 ## Reporting a problem
-Contact the maintainer privately. Do not open a public issue with details.
+Do not open a public issue with details. Use **Report a vulnerability** on the repository's
+Security tab, or contact the maintainer privately.

@@ -1,8 +1,8 @@
-//! InferMesh: a workload-aware AI inference gateway.
+//! InferMesh: a workload-aware AI inference gateway and benchmarking lab.
 //!
-//! Built so far: request checks, request states, echo and OpenAI-compatible
-//! backends, normal and streaming answers, graceful shutdown, a worker list and one
-//! limited waiting line, three routing policies and a simulator.
+//! An OpenAI-compatible API in front of model servers, with a bounded waiting line,
+//! three routing policies, retries, a circuit breaker and metrics. The library also
+//! holds the simulator and the speed test used by the programs in `src/bin`.
 
 pub mod api;
 pub mod backend;

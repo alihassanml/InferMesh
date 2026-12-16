@@ -1,6 +1,14 @@
 /target
+
+# Local benchmark output. Only the published simulation results are tracked.
+/results/*
+!/results/simulation/
 # Large, and recreated exactly by the bench program.
-results/*/samples.csv
+/results/simulation/*/samples.csv
+
+# Private working notes
+/notes/
+
 .env
 .env.*
 .DS_Store
