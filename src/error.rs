@@ -19,6 +19,8 @@ pub enum GatewayError {
     Timeout,
     Backend,
     ShuttingDown,
+    QueueFull,
+    QueueTimeout,
 }
 
 impl GatewayError {
@@ -28,7 +30,9 @@ impl GatewayError {
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::ModelNotFound => StatusCode::NOT_FOUND,
-            Self::NoEligibleWorker | Self::ShuttingDown => StatusCode::SERVICE_UNAVAILABLE,
+            Self::NoEligibleWorker | Self::ShuttingDown | Self::QueueFull | Self::QueueTimeout => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
             Self::Backend => StatusCode::BAD_GATEWAY,
         }
@@ -40,7 +44,9 @@ impl GatewayError {
                 "invalid_request_error"
             }
             Self::ModelNotFound => "not_found_error",
-            Self::NoEligibleWorker | Self::ShuttingDown => "service_unavailable",
+            Self::NoEligibleWorker | Self::ShuttingDown | Self::QueueFull | Self::QueueTimeout => {
+                "service_unavailable"
+            }
             Self::Timeout => "timeout_error",
             Self::Backend => "backend_error",
         }
@@ -56,6 +62,8 @@ impl GatewayError {
             Self::Timeout => "request_timeout",
             Self::Backend => "backend_failure",
             Self::ShuttingDown => "shutting_down",
+            Self::QueueFull => "queue_full",
+            Self::QueueTimeout => "queue_timeout",
         }
     }
 
@@ -69,6 +77,8 @@ impl GatewayError {
             Self::Timeout => "The request took too long.",
             Self::Backend => "The inference backend failed.",
             Self::ShuttingDown => "The server is shutting down.",
+            Self::QueueFull => "The waiting line is full. Try again later.",
+            Self::QueueTimeout => "The request waited too long. Try again later.",
         }
     }
 

@@ -85,7 +85,7 @@ impl Lifecycle {
 
     pub fn fail(&mut self, error: &GatewayError) {
         let next = match error {
-            GatewayError::Timeout => RequestState::TimedOut,
+            GatewayError::Timeout | GatewayError::QueueTimeout => RequestState::TimedOut,
             GatewayError::ShuttingDown => RequestState::ShuttingDown,
             _ if self.state.can_move_to(RequestState::Rejected) => RequestState::Rejected,
             _ => RequestState::Failed,

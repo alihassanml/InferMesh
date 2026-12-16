@@ -38,7 +38,15 @@ pub struct Config {
     /// Time given to running requests when the server is stopping.
     pub shutdown_drain: Duration,
     pub backend: BackendKind,
-    /// Address of the model server. Only used by the `ollama` backend.
+    /// Requests one worker may run at a time. `None` means the default for
+    /// the backend.
+    pub max_in_flight: Option<usize>,
+    /// Requests that may wait for a slot.
+    pub queue_size: usize,
+    pub queue_wait_timeout: Duration,
+    pub health_interval: Duration,
+    /// Addresses of the model servers, separated by commas. Only used by the
+    /// `ollama` backend.
     pub backend_url: String,
     /// The only model offered by the `ollama` backend. The default is a
     /// CPU-only copy (see the README).
@@ -59,6 +67,10 @@ impl Default for Config {
             idle_timeout: Duration::from_secs(30),
             shutdown_drain: Duration::from_secs(30),
             backend: BackendKind::Echo,
+            max_in_flight: None,
+            queue_size: 100,
+            queue_wait_timeout: Duration::from_secs(10),
+            health_interval: Duration::from_secs(5),
             backend_url: "http://127.0.0.1:11434".to_string(),
             model: "qwen-cpu:4b".to_string(),
             reasoning_effort: "none".to_string(),
@@ -118,6 +130,21 @@ impl Config {
                 "INFERMESH_SHUTDOWN_DRAIN_SECS",
                 defaults.shutdown_drain.as_secs(),
             )?),
+            max_in_flight: match lookup("INFERMESH_MAX_IN_FLIGHT") {
+                None => defaults.max_in_flight,
+                Some(_) => Some(parse(&lookup, "INFERMESH_MAX_IN_FLIGHT", 1)?),
+            },
+            queue_size: parse(&lookup, "INFERMESH_QUEUE_SIZE", defaults.queue_size)?,
+            queue_wait_timeout: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_QUEUE_WAIT_SECS",
+                defaults.queue_wait_timeout.as_secs(),
+            )?),
+            health_interval: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_HEALTH_INTERVAL_SECS",
+                defaults.health_interval.as_secs(),
+            )?),
             backend: parse(&lookup, "INFERMESH_BACKEND", defaults.backend)?,
             backend_url: parse(&lookup, "INFERMESH_BACKEND_URL", defaults.backend_url)?,
             model: parse(&lookup, "INFERMESH_MODEL", defaults.model)?,
@@ -131,7 +158,30 @@ impl Config {
         Ok(config)
     }
 
+    pub fn backend_urls(&self) -> impl Iterator<Item = &str> {
+        self.backend_url.split(',').map(str::trim)
+    }
+
+    pub fn slots_per_worker(&self) -> usize {
+        // A CPU can run only one Ollama answer at a useful speed.
+        self.max_in_flight.unwrap_or(match self.backend {
+            BackendKind::Echo => 8,
+            BackendKind::Ollama => 1,
+        })
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
+        if self.slots_per_worker() == 0 {
+            return Err(ConfigError(
+                "INFERMESH_MAX_IN_FLIGHT must be above 0".into(),
+            ));
+        }
+        if self.queue_wait_timeout.is_zero() || self.health_interval.is_zero() {
+            return Err(ConfigError(
+                "INFERMESH_QUEUE_WAIT_SECS and INFERMESH_HEALTH_INTERVAL_SECS must be above 0"
+                    .into(),
+            ));
+        }
         if self.max_body_bytes == 0 {
             return Err(ConfigError(
                 "INFERMESH_MAX_BODY_BYTES must be above 0".into(),
@@ -156,7 +206,7 @@ impl Config {
             ));
         }
         // HTTPS support is not compiled in yet.
-        if !self.backend_url.starts_with("http://") {
+        if !self.backend_urls().all(|url| url.starts_with("http://")) {
             return Err(ConfigError(
                 "INFERMESH_BACKEND_URL must start with http://".into(),
             ));
@@ -201,6 +251,9 @@ mod tests {
         assert!(bad("INFERMESH_DEFAULT_MAX_TOKENS", "999999").is_err());
         assert!(bad("INFERMESH_REQUEST_TIMEOUT_SECS", "0").is_err());
         assert!(bad("INFERMESH_BACKEND", "unknown").is_err());
+        assert!(bad("INFERMESH_MAX_IN_FLIGHT", "0").is_err());
+        assert!(bad("INFERMESH_QUEUE_WAIT_SECS", "0").is_err());
+        assert!(bad("INFERMESH_BACKEND_URL", "http://a,ftp://b").is_err());
         assert!(bad("INFERMESH_BACKEND_URL", "https://example.com").is_err());
     }
 }

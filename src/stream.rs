@@ -17,6 +17,7 @@ use crate::{
     backend::{BackendEvent, BackendStream},
     envelope::RequestId,
     error::GatewayError,
+    scheduler::Permit,
     state::{Lifecycle, RequestState},
 };
 
@@ -34,6 +35,8 @@ pub struct StreamJob {
     pub lifecycle: Lifecycle,
     /// Cancels backend work when the job ends.
     pub cancel_on_exit: DropGuard,
+    /// The worker slot, held until the answer is complete.
+    pub permit: Permit,
 }
 
 impl StreamJob {
@@ -60,6 +63,7 @@ impl StreamJob {
             abort,
             mut lifecycle,
             cancel_on_exit: _cancel_on_exit,
+            permit: _permit,
         } = self;
         let chunk = |delta: Value, finish_reason: Value| {
             event(&json!({

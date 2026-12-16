@@ -26,10 +26,11 @@ use crate::{
         ChatCompletionRequest, ChatCompletionResponse, ChatMessage, Choice, ModelEntry, ModelList,
         Role,
     },
-    backend::{BackendError, BackendEvent, BackendStream, HealthStatus, InferenceBackend},
+    backend::{BackendError, BackendEvent, BackendStream, InferenceBackend},
     config::Config,
     envelope::{RequestEnvelope, RequestId},
     error::GatewayError,
+    scheduler::{AdmitError, Permit, Scheduler},
     state::{Lifecycle, RequestState},
     stream::StreamJob,
 };
@@ -47,15 +48,21 @@ pub struct Shutdown {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub backend: Arc<dyn InferenceBackend>,
+    pub scheduler: Arc<Scheduler>,
     pub config: Arc<Config>,
     pub shutdown: Shutdown,
 }
 
 impl AppState {
+    /// One worker.
     pub fn new(backend: Arc<dyn InferenceBackend>, config: Config) -> Self {
+        Self::with_workers(vec![backend], config)
+    }
+
+    pub fn with_workers(backends: Vec<Arc<dyn InferenceBackend>>, config: Config) -> Self {
+        let scheduler = Scheduler::new(backends, config.slots_per_worker(), config.queue_size);
         Self {
-            backend,
+            scheduler,
             config: Arc::new(config),
             shutdown: Shutdown::default(),
         }
@@ -77,7 +84,7 @@ pub fn router(state: AppState) -> Router {
 enum Answer {
     Whole(ChatCompletionResponse),
     /// The first event has arrived; the rest is still to come.
-    Started(BackendEvent, BackendStream),
+    Started(BackendEvent, BackendStream, Permit),
 }
 
 async fn chat_completions(
@@ -106,7 +113,7 @@ async fn chat_completions(
                     lifecycle.advance(RequestState::Succeeded);
                     Json(completion).into_response()
                 }
-                Ok(Answer::Started(first, rest)) => {
+                Ok(Answer::Started(first, rest, permit)) => {
                     let job = StreamJob {
                         request_id: request_id.clone(),
                         model: envelope.model,
@@ -116,6 +123,7 @@ async fn chat_completions(
                         abort: state.shutdown.abort.clone(),
                         lifecycle,
                         cancel_on_exit,
+                        permit,
                     };
                     (
                         [
@@ -184,22 +192,39 @@ async fn run(
     envelope: &RequestEnvelope,
     lifecycle: &mut Lifecycle,
 ) -> Result<Answer, GatewayError> {
-    let models = state.backend.models().await.map_err(map_backend_error)?;
-    if !models.iter().any(|model| model.id == envelope.model) {
-        return Err(GatewayError::ModelNotFound);
-    }
-    if state.backend.health().await != HealthStatus::Healthy {
-        return Err(GatewayError::NoEligibleWorker);
-    }
-
-    // There is no real queue yet (phase 4), so a request passes straight through.
+    state.scheduler.ensure_checked().await;
     lifecycle.advance(RequestState::Admitted);
+    let ticket = state
+        .scheduler
+        .enqueue(&envelope.model)
+        .map_err(map_admit_error)?;
     lifecycle.advance(RequestState::Queued);
+    let queued_at = Instant::now();
+    let permit = ticket
+        .wait(state.config.queue_wait_timeout)
+        .await
+        .map_err(map_admit_error)?;
     lifecycle.advance(RequestState::Dispatched);
+    tracing::info!(
+        request_id = %envelope.id,
+        worker = permit.worker(),
+        queue_wait_ms = queued_at.elapsed().as_millis(),
+        "request dispatched"
+    );
 
-    let generate = state
-        .backend
-        .generate(envelope.to_backend_request(), envelope.cancel.clone());
+    let backend = permit.backend();
+    let generate = async {
+        backend
+            .generate(envelope.to_backend_request(), envelope.cancel.clone())
+            .await
+            .map_err(|error| {
+                // Do not send more work to a server that cannot be reached.
+                if error == BackendError::Unavailable {
+                    state.scheduler.mark_unhealthy(permit.worker());
+                }
+                map_backend_error(error)
+            })
+    };
 
     if envelope.stream {
         // Wait for the first event before sending the status line, so that a
@@ -208,7 +233,7 @@ async fn run(
             .deadline
             .min(Instant::now() + state.config.first_token_timeout);
         let (first, rest) = timeout_at(first_by, async {
-            let mut stream = generate.await.map_err(map_backend_error)?;
+            let mut stream = generate.await?;
             let first = stream
                 .next()
                 .await
@@ -219,10 +244,10 @@ async fn run(
         .await
         .map_err(|_| GatewayError::Timeout)??;
         lifecycle.advance(RequestState::Streaming);
-        return Ok(Answer::Started(first, rest));
+        return Ok(Answer::Started(first, rest, permit));
     }
 
-    let mut stream = generate.await.map_err(map_backend_error)?;
+    let mut stream = generate.await?;
     lifecycle.advance(RequestState::Streaming);
 
     let mut content = String::new();
@@ -262,21 +287,21 @@ fn unix_seconds() -> u64 {
 
 async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let request_id = request_id_from(&headers);
-    let response = match state.backend.models().await {
-        Ok(models) => Json(ModelList {
-            object: "list",
-            data: models
-                .into_iter()
-                .map(|model| ModelEntry {
-                    id: model.id,
-                    object: "model",
-                    owned_by: "infermesh",
-                })
-                .collect(),
-        })
-        .into_response(),
-        Err(error) => map_backend_error(error).into_response_with_id(&request_id),
-    };
+    state.scheduler.ensure_checked().await;
+    let response = Json(ModelList {
+        object: "list",
+        data: state
+            .scheduler
+            .models()
+            .into_iter()
+            .map(|id| ModelEntry {
+                id,
+                object: "model",
+                owned_by: "infermesh",
+            })
+            .collect(),
+    })
+    .into_response();
     with_request_id(response, &request_id)
 }
 
@@ -285,9 +310,10 @@ async fn live() -> Response {
 }
 
 async fn ready(State(state): State<AppState>) -> Response {
+    state.scheduler.ensure_checked().await;
     let problem = if state.shutdown.draining.is_cancelled() {
         GatewayError::ShuttingDown
-    } else if state.backend.health().await != HealthStatus::Healthy {
+    } else if !state.scheduler.has_healthy_worker() {
         GatewayError::NoEligibleWorker
     } else {
         return Json(json!({ "status": "ready" })).into_response();
@@ -295,6 +321,15 @@ async fn ready(State(state): State<AppState>) -> Response {
     let request_id = RequestId::generate();
     let response = problem.into_response_with_id(&request_id);
     with_request_id(response, &request_id)
+}
+
+fn map_admit_error(error: AdmitError) -> GatewayError {
+    match error {
+        AdmitError::ModelNotFound => GatewayError::ModelNotFound,
+        AdmitError::NoEligibleWorker => GatewayError::NoEligibleWorker,
+        AdmitError::QueueFull => GatewayError::QueueFull,
+        AdmitError::QueueTimeout => GatewayError::QueueTimeout,
+    }
 }
 
 fn map_backend_error(error: BackendError) -> GatewayError {

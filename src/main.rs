@@ -15,18 +15,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Config::from_env()?;
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
-    let backend: Arc<dyn InferenceBackend> = match config.backend {
-        BackendKind::Echo => Arc::new(EchoBackend::default()),
-        BackendKind::Ollama => Arc::new(OpenAiBackend::new(
-            &config.backend_url,
-            &config.model,
-            &config.reasoning_effort,
-        )?),
-    };
-    tracing::info!(address = %config.bind, backend = ?config.backend, "InferMesh is listening");
+    let mut backends: Vec<Arc<dyn InferenceBackend>> = Vec::new();
+    match config.backend {
+        BackendKind::Echo => backends.push(Arc::new(EchoBackend::default())),
+        BackendKind::Ollama => {
+            for url in config.backend_urls() {
+                backends.push(Arc::new(OpenAiBackend::new(
+                    url,
+                    &config.model,
+                    &config.reasoning_effort,
+                )?));
+            }
+        }
+    }
+    tracing::info!(
+        address = %config.bind,
+        backend = ?config.backend,
+        workers = backends.len(),
+        slots_per_worker = config.slots_per_worker(),
+        queue_size = config.queue_size,
+        "InferMesh is listening"
+    );
 
     let drain = config.shutdown_drain;
-    let state = AppState::new(backend, config);
+    let health_interval = config.health_interval;
+    let state = AppState::with_workers(backends, config);
+    state.scheduler.start_health_checks(health_interval);
     let shutdown = state.shutdown.clone();
     tokio::spawn({
         let draining = shutdown.draining.clone();

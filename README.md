@@ -3,13 +3,14 @@
 A gateway that sits in front of AI model servers, built to compare scheduling
 policies fairly. The design is in [InferMesh_Design_v1.1.md](InferMesh_Design_v1.1.md).
 
-## Status: phase 3
+## Status: phase 4
 
 **Built:** request checks, error format, request states, backend interface, a fake
 "echo" backend, an Ollama adapter, normal and streaming chat requests,
-timeouts, and graceful shutdown.
+timeouts, graceful shutdown, several workers with health checks, and one
+limited waiting line with a slot limit per worker.
 
-**Not built yet:** queue, routing policies, metrics,
+**Not built yet:** routing policies (a request takes the first free worker), metrics,
 benchmarks.
 
 Tested on 16 December 2026 with Rust 1.100.1 on macOS: 30 tests pass, and the
@@ -70,6 +71,14 @@ To receive the answer word by word, add `"stream":true` to the request and use
 
 Press Ctrl-C to stop the gateway. Running requests get time to finish.
 
+## Waiting line
+
+Each worker runs a set number of requests (1 for Ollama). Others wait in line.
+A full line, or too long a wait, gives `503` with the code `queue_full` or
+`queue_timeout`. On a CPU an answer can take longer than the default wait of
+10 seconds, so raise `INFERMESH_QUEUE_WAIT_SECS` if you send several requests
+at once.
+
 ## Settings
 
 | Variable | Default |
@@ -83,7 +92,11 @@ Press Ctrl-C to stop the gateway. Running requests get time to finish.
 | `INFERMESH_IDLE_TIMEOUT_SECS` | `30` (streaming) |
 | `INFERMESH_SHUTDOWN_DRAIN_SECS` | `30` |
 | `INFERMESH_BACKEND` | `echo` (or `ollama`) |
-| `INFERMESH_BACKEND_URL` | `http://127.0.0.1:11434` |
+| `INFERMESH_BACKEND_URL` | `http://127.0.0.1:11434` (several: separate with commas) |
+| `INFERMESH_MAX_IN_FLIGHT` | `1` for Ollama, `8` for echo |
+| `INFERMESH_QUEUE_SIZE` | `100` |
+| `INFERMESH_QUEUE_WAIT_SECS` | `10` |
+| `INFERMESH_HEALTH_INTERVAL_SECS` | `5` |
 | `INFERMESH_MODEL` | `qwen-cpu:4b` |
 | `INFERMESH_REASONING_EFFORT` | `none` (no thinking) |
 | `RUST_LOG` | `info` |
