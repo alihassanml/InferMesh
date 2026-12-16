@@ -84,7 +84,10 @@ impl Metrics {
         let mut out = String::from("# TYPE infermesh_requests_total counter\n");
         for (counter, (_, name)) in self.outcomes.iter().zip(OUTCOMES) {
             let value = counter.load(Ordering::Relaxed);
-            let _ = writeln!(out, "infermesh_requests_total{{outcome=\"{name}\"}} {value}");
+            let _ = writeln!(
+                out,
+                "infermesh_requests_total{{outcome=\"{name}\"}} {value}"
+            );
         }
         let retries = self.retries.load(Ordering::Relaxed);
         let _ = writeln!(out, "# TYPE infermesh_retries_total counter");
@@ -96,7 +99,10 @@ impl Metrics {
         let _ = writeln!(out, "# TYPE infermesh_worker_outstanding_tokens gauge");
         for (worker, w) in workers.iter().enumerate() {
             let usable = u8::from(w.usable);
-            let _ = writeln!(out, "infermesh_worker_usable{{worker=\"{worker}\"}} {usable}");
+            let _ = writeln!(
+                out,
+                "infermesh_worker_usable{{worker=\"{worker}\"}} {usable}"
+            );
             let _ = writeln!(
                 out,
                 "infermesh_worker_active_requests{{worker=\"{worker}\"}} {}",

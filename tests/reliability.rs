@@ -99,7 +99,8 @@ async fn chat(app: &Router, streaming: bool, key: Option<&str>) -> Response {
         "stream": streaming,
         "messages": [{ "role": "user", "content": "hi" }]
     });
-    let mut request = Request::post("/v1/chat/completions").header("content-type", "application/json");
+    let mut request =
+        Request::post("/v1/chat/completions").header("content-type", "application/json");
     if let Some(key) = key {
         request = request.header("authorization", format!("Bearer {key}"));
     }
@@ -204,7 +205,10 @@ async fn the_api_key_is_checked() {
     assert_eq!(chat(&app, false, Some(key)).await.status(), StatusCode::OK);
 
     let health = Request::get("/health/live").body(Body::empty()).unwrap();
-    assert_eq!(app.clone().oneshot(health).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        app.clone().oneshot(health).await.unwrap().status(),
+        StatusCode::OK
+    );
     let metrics = Request::get("/metrics").body(Body::empty()).unwrap();
     let metrics = app.oneshot(metrics).await.unwrap();
     assert_eq!(metrics.status(), StatusCode::UNAUTHORIZED);
@@ -220,7 +224,10 @@ async fn metrics_count_finished_requests() {
         text.contains("infermesh_requests_total{outcome=\"succeeded\"} 1"),
         "{text}"
     );
-    assert!(text.contains("infermesh_worker_usable{worker=\"0\"} 1"), "{text}");
+    assert!(
+        text.contains("infermesh_worker_usable{worker=\"0\"} 1"),
+        "{text}"
+    );
 }
 
 #[tokio::test]
