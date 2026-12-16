@@ -16,10 +16,7 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 async fn send(backend: EchoBackend, config: Config, request: Request<Body>) -> (StatusCode, Value) {
-    let app = router(AppState {
-        backend: Arc::new(backend),
-        config: Arc::new(config),
-    });
+    let app = router(AppState::new(Arc::new(backend), config));
     let response = app.oneshot(request).await.unwrap();
     let status = response.status();
     assert!(
@@ -70,10 +67,10 @@ async fn stops_at_max_tokens() {
 
 #[tokio::test]
 async fn keeps_the_client_request_id() {
-    let app = router(AppState {
-        backend: Arc::new(EchoBackend::default()),
-        config: Arc::new(Config::default()),
-    });
+    let app = router(AppState::new(
+        Arc::new(EchoBackend::default()),
+        Config::default(),
+    ));
     let mut request = chat(hello());
     request
         .headers_mut()
@@ -88,7 +85,7 @@ async fn rejects_bad_requests() {
         json!({ "model": "echo", "messages": [] }),
         json!({ "model": "echo", "messages": [{ "role": "robot", "content": "x" }] }),
         json!({ "model": "echo" }),
-        json!({ "model": "echo", "messages": [{ "role": "user", "content": "x" }], "stream": true }),
+        json!({ "model": "echo", "messages": [{ "role": "user", "content": "x" }], "stream": "yes" }),
         json!({ "model": "echo", "messages": [{ "role": "user", "content": "x" }], "n": 2 }),
         json!({ "model": "echo", "messages": [{ "role": "user", "content": "x" }], "temperature": 9 }),
     ];

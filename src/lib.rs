@@ -1,7 +1,7 @@
 //! InferMesh: a workload-aware AI inference gateway.
 //!
-//! Phase 1: request checks, the backend interface, request states, an echo
-//! backend and a small HTTP server.
+//! Built so far: request checks, request states, echo and OpenAI-compatible
+//! backends, normal and streaming answers, and graceful shutdown.
 
 pub mod api;
 pub mod backend;
@@ -10,3 +10,4 @@ pub mod envelope;
 pub mod error;
 pub mod server;
 pub mod state;
+pub mod stream;

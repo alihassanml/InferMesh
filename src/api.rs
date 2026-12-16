@@ -44,9 +44,6 @@ impl ChatCompletionRequest {
         if self.messages.is_empty() {
             return invalid("messages must not be empty");
         }
-        if self.stream {
-            return invalid("stream=true is not supported yet");
-        }
         if let Some(max_tokens) = self.max_tokens {
             if max_tokens == 0 || max_tokens > config.max_output_tokens {
                 return Err(GatewayError::InvalidRequest(format!(

@@ -31,6 +31,12 @@ pub struct Config {
     /// Largest `max_tokens` a request may ask for.
     pub max_output_tokens: u32,
     pub request_timeout: Duration,
+    /// Streaming only: longest wait for the first piece of the answer.
+    pub first_token_timeout: Duration,
+    /// Streaming only: longest wait between two pieces.
+    pub idle_timeout: Duration,
+    /// Time given to running requests when the server is stopping.
+    pub shutdown_drain: Duration,
     pub backend: BackendKind,
     /// Address of the model server. Only used by the `ollama` backend.
     pub backend_url: String,
@@ -49,6 +55,9 @@ impl Default for Config {
             default_max_tokens: 1024,
             max_output_tokens: 4096,
             request_timeout: Duration::from_secs(300),
+            first_token_timeout: Duration::from_secs(60),
+            idle_timeout: Duration::from_secs(30),
+            shutdown_drain: Duration::from_secs(30),
             backend: BackendKind::Echo,
             backend_url: "http://127.0.0.1:11434".to_string(),
             model: "qwen-cpu:4b".to_string(),
@@ -94,6 +103,21 @@ impl Config {
                 "INFERMESH_REQUEST_TIMEOUT_SECS",
                 defaults.request_timeout.as_secs(),
             )?),
+            first_token_timeout: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_FIRST_TOKEN_TIMEOUT_SECS",
+                defaults.first_token_timeout.as_secs(),
+            )?),
+            idle_timeout: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_IDLE_TIMEOUT_SECS",
+                defaults.idle_timeout.as_secs(),
+            )?),
+            shutdown_drain: Duration::from_secs(parse(
+                &lookup,
+                "INFERMESH_SHUTDOWN_DRAIN_SECS",
+                defaults.shutdown_drain.as_secs(),
+            )?),
             backend: parse(&lookup, "INFERMESH_BACKEND", defaults.backend)?,
             backend_url: parse(&lookup, "INFERMESH_BACKEND_URL", defaults.backend_url)?,
             model: parse(&lookup, "INFERMESH_MODEL", defaults.model)?,
@@ -123,6 +147,12 @@ impl Config {
         if self.request_timeout.is_zero() {
             return Err(ConfigError(
                 "INFERMESH_REQUEST_TIMEOUT_SECS must be above 0".into(),
+            ));
+        }
+        if self.first_token_timeout.is_zero() || self.idle_timeout.is_zero() {
+            return Err(ConfigError(
+                "INFERMESH_FIRST_TOKEN_TIMEOUT_SECS and INFERMESH_IDLE_TIMEOUT_SECS must be above 0"
+                    .into(),
             ));
         }
         // HTTPS support is not compiled in yet.

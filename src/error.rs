@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::envelope::RequestId;
 
@@ -18,6 +18,7 @@ pub enum GatewayError {
     NoEligibleWorker,
     Timeout,
     Backend,
+    ShuttingDown,
 }
 
 impl GatewayError {
@@ -27,7 +28,7 @@ impl GatewayError {
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::ModelNotFound => StatusCode::NOT_FOUND,
-            Self::NoEligibleWorker => StatusCode::SERVICE_UNAVAILABLE,
+            Self::NoEligibleWorker | Self::ShuttingDown => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
             Self::Backend => StatusCode::BAD_GATEWAY,
         }
@@ -39,7 +40,7 @@ impl GatewayError {
                 "invalid_request_error"
             }
             Self::ModelNotFound => "not_found_error",
-            Self::NoEligibleWorker => "service_unavailable",
+            Self::NoEligibleWorker | Self::ShuttingDown => "service_unavailable",
             Self::Timeout => "timeout_error",
             Self::Backend => "backend_error",
         }
@@ -54,6 +55,7 @@ impl GatewayError {
             Self::NoEligibleWorker => "no_eligible_worker",
             Self::Timeout => "request_timeout",
             Self::Backend => "backend_failure",
+            Self::ShuttingDown => "shutting_down",
         }
     }
 
@@ -66,18 +68,23 @@ impl GatewayError {
             Self::NoEligibleWorker => "No healthy worker is available for the requested model.",
             Self::Timeout => "The request took too long.",
             Self::Backend => "The inference backend failed.",
+            Self::ShuttingDown => "The server is shutting down.",
         }
     }
 
-    pub fn into_response_with_id(self, request_id: &RequestId) -> Response {
-        let body = json!({
+    /// The public error object, also used inside a stream.
+    pub fn body(&self, request_id: &RequestId) -> Value {
+        json!({
             "error": {
                 "message": self.message(),
                 "type": self.error_type(),
                 "code": self.code(),
                 "request_id": request_id.as_str(),
             }
-        });
-        (self.status(), Json(body)).into_response()
+        })
+    }
+
+    pub fn into_response_with_id(self, request_id: &RequestId) -> Response {
+        (self.status(), Json(self.body(request_id))).into_response()
     }
 }

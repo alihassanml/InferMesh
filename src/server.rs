@@ -6,34 +6,60 @@ use std::{
 };
 
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{rejection::BytesRejection, DefaultBodyLimit, State},
-    http::{header::CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    http::{
+        header::{CACHE_CONTROL, CONTENT_TYPE},
+        HeaderMap, HeaderName, HeaderValue, StatusCode,
+    },
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
 use futures_util::StreamExt;
 use serde_json::json;
+use tokio::time::{timeout_at, Instant};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     api::{
         ChatCompletionRequest, ChatCompletionResponse, ChatMessage, Choice, ModelEntry, ModelList,
         Role,
     },
-    backend::{BackendError, BackendEvent, HealthStatus, InferenceBackend},
+    backend::{BackendError, BackendEvent, BackendStream, HealthStatus, InferenceBackend},
     config::Config,
     envelope::{RequestEnvelope, RequestId},
     error::GatewayError,
     state::{Lifecycle, RequestState},
+    stream::StreamJob,
 };
 
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+/// The two steps of stopping the server.
+#[derive(Clone, Default)]
+pub struct Shutdown {
+    /// Take no new requests.
+    pub draining: CancellationToken,
+    /// Stop the requests that are still running.
+    pub abort: CancellationToken,
+}
 
 #[derive(Clone)]
 pub struct AppState {
     pub backend: Arc<dyn InferenceBackend>,
     pub config: Arc<Config>,
+    pub shutdown: Shutdown,
+}
+
+impl AppState {
+    pub fn new(backend: Arc<dyn InferenceBackend>, config: Config) -> Self {
+        Self {
+            backend,
+            config: Arc::new(config),
+            shutdown: Shutdown::default(),
+        }
+    }
 }
 
 pub fn router(state: AppState) -> Router {
@@ -47,18 +73,64 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// What the backend gave for one request.
+enum Answer {
+    Whole(ChatCompletionResponse),
+    /// The first event has arrived; the rest is still to come.
+    Started(BackendEvent, BackendStream),
+}
+
 async fn chat_completions(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let request_id = request_id_from(&headers);
+    // If the client goes away, this function is dropped and `lifecycle` records
+    // a cancellation.
     let mut lifecycle = Lifecycle::new(request_id.clone());
 
-    let response = match complete(&state, &headers, body, &request_id, &mut lifecycle).await {
-        Ok(completion) => {
-            lifecycle.advance(RequestState::Succeeded);
-            Json(completion).into_response()
+    let response = match prepare(&state, &headers, body, &request_id, &mut lifecycle) {
+        Ok(envelope) => {
+            // Stops backend work when the request ends, however it ends.
+            let cancel_on_exit = envelope.cancel.clone().drop_guard();
+            let answer = tokio::select! {
+                biased;
+                _ = state.shutdown.abort.cancelled() => Err(GatewayError::ShuttingDown),
+                result = timeout_at(envelope.deadline, run(&state, &envelope, &mut lifecycle)) => {
+                    result.unwrap_or(Err(GatewayError::Timeout))
+                }
+            };
+            match answer {
+                Ok(Answer::Whole(completion)) => {
+                    lifecycle.advance(RequestState::Succeeded);
+                    Json(completion).into_response()
+                }
+                Ok(Answer::Started(first, rest)) => {
+                    let job = StreamJob {
+                        request_id: request_id.clone(),
+                        model: envelope.model,
+                        created: unix_seconds(),
+                        deadline: envelope.deadline,
+                        idle_timeout: state.config.idle_timeout,
+                        abort: state.shutdown.abort.clone(),
+                        lifecycle,
+                        cancel_on_exit,
+                    };
+                    (
+                        [
+                            (CONTENT_TYPE, "text/event-stream"),
+                            (CACHE_CONTROL, "no-cache"),
+                        ],
+                        Body::from_stream(job.spawn(first, rest)),
+                    )
+                        .into_response()
+                }
+                Err(error) => {
+                    lifecycle.fail(&error);
+                    error.into_response_with_id(&request_id)
+                }
+            }
         }
         Err(error) => {
             lifecycle.fail(&error);
@@ -68,15 +140,19 @@ async fn chat_completions(
     with_request_id(response, &request_id)
 }
 
-async fn complete(
+/// Checks the request and turns it into the internal form.
+fn prepare(
     state: &AppState,
     headers: &HeaderMap,
     body: Result<Bytes, BytesRejection>,
     request_id: &RequestId,
     lifecycle: &mut Lifecycle,
-) -> Result<ChatCompletionResponse, GatewayError> {
+) -> Result<RequestEnvelope, GatewayError> {
     lifecycle.advance(RequestState::Validating);
 
+    if state.shutdown.draining.is_cancelled() {
+        return Err(GatewayError::ShuttingDown);
+    }
     let is_json = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -96,20 +172,18 @@ async fn complete(
         .map_err(|error| GatewayError::InvalidRequest(error.to_string()))?;
     request.validate(&state.config)?;
 
-    let envelope = RequestEnvelope::new(request_id.clone(), request, &state.config);
-    // Stops backend work if this function ends early or the client goes away.
-    let _cancel_on_exit = envelope.cancel.clone().drop_guard();
-
-    tokio::time::timeout_at(envelope.deadline, run(state, &envelope, lifecycle))
-        .await
-        .map_err(|_| GatewayError::Timeout)?
+    Ok(RequestEnvelope::new(
+        request_id.clone(),
+        request,
+        &state.config,
+    ))
 }
 
 async fn run(
     state: &AppState,
     envelope: &RequestEnvelope,
     lifecycle: &mut Lifecycle,
-) -> Result<ChatCompletionResponse, GatewayError> {
+) -> Result<Answer, GatewayError> {
     let models = state.backend.models().await.map_err(map_backend_error)?;
     if !models.iter().any(|model| model.id == envelope.model) {
         return Err(GatewayError::ModelNotFound);
@@ -123,11 +197,32 @@ async fn run(
     lifecycle.advance(RequestState::Queued);
     lifecycle.advance(RequestState::Dispatched);
 
-    let mut stream = state
+    let generate = state
         .backend
-        .generate(envelope.to_backend_request(), envelope.cancel.clone())
+        .generate(envelope.to_backend_request(), envelope.cancel.clone());
+
+    if envelope.stream {
+        // Wait for the first event before sending the status line, so that a
+        // failure here still gets a proper HTTP error.
+        let first_by = envelope
+            .deadline
+            .min(Instant::now() + state.config.first_token_timeout);
+        let (first, rest) = timeout_at(first_by, async {
+            let mut stream = generate.await.map_err(map_backend_error)?;
+            let first = stream
+                .next()
+                .await
+                .ok_or(GatewayError::Backend)?
+                .map_err(map_backend_error)?;
+            Ok::<_, GatewayError>((first, stream))
+        })
         .await
-        .map_err(map_backend_error)?;
+        .map_err(|_| GatewayError::Timeout)??;
+        lifecycle.advance(RequestState::Streaming);
+        return Ok(Answer::Started(first, rest));
+    }
+
+    let mut stream = generate.await.map_err(map_backend_error)?;
     lifecycle.advance(RequestState::Streaming);
 
     let mut content = String::new();
@@ -143,12 +238,10 @@ async fn run(
     }
     let finish_reason = finish_reason.ok_or(GatewayError::Backend)?;
 
-    Ok(ChatCompletionResponse {
+    Ok(Answer::Whole(ChatCompletionResponse {
         id: format!("chatcmpl-{}", envelope.id),
         object: "chat.completion",
-        created: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs()),
+        created: unix_seconds(),
         model: envelope.model.clone(),
         choices: vec![Choice {
             index: 0,
@@ -158,7 +251,13 @@ async fn run(
             },
             finish_reason: finish_reason.as_str(),
         }],
-    })
+    }))
+}
+
+fn unix_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 async fn list_models(State(state): State<AppState>, headers: HeaderMap) -> Response {
@@ -186,13 +285,16 @@ async fn live() -> Response {
 }
 
 async fn ready(State(state): State<AppState>) -> Response {
-    if state.backend.health().await == HealthStatus::Healthy {
-        Json(json!({ "status": "ready" })).into_response()
+    let problem = if state.shutdown.draining.is_cancelled() {
+        GatewayError::ShuttingDown
+    } else if state.backend.health().await != HealthStatus::Healthy {
+        GatewayError::NoEligibleWorker
     } else {
-        let request_id = RequestId::generate();
-        let response = GatewayError::NoEligibleWorker.into_response_with_id(&request_id);
-        with_request_id(response, &request_id)
-    }
+        return Json(json!({ "status": "ready" })).into_response();
+    };
+    let request_id = RequestId::generate();
+    let response = problem.into_response_with_id(&request_id);
+    with_request_id(response, &request_id)
 }
 
 fn map_backend_error(error: BackendError) -> GatewayError {

@@ -51,6 +51,7 @@ pub struct RequestEnvelope {
     pub max_output_tokens: u32,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
+    pub stream: bool,
     /// An estimate (characters / 4), not a real token count.
     pub input_token_estimate: u64,
     pub deadline: Instant,
@@ -67,6 +68,7 @@ impl RequestEnvelope {
             max_output_tokens: request.max_tokens.unwrap_or(config.default_max_tokens),
             temperature: request.temperature,
             top_p: request.top_p,
+            stream: request.stream,
             messages: request.messages,
             input_token_estimate,
             deadline: Instant::now() + config.request_timeout,
@@ -81,6 +83,7 @@ impl RequestEnvelope {
             max_output_tokens: self.max_output_tokens,
             temperature: self.temperature,
             top_p: self.top_p,
+            stream: self.stream,
         }
     }
 }

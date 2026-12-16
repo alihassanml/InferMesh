@@ -46,10 +46,10 @@ async fn pretend_server(chat_status: StatusCode) -> (String, Seen) {
 }
 
 async fn chat(url: &str, model: &str) -> (StatusCode, Value) {
-    let app = router(AppState {
-        backend: Arc::new(OpenAiBackend::new(url, "tiny", "none").unwrap()),
-        config: Arc::new(Config::default()),
-    });
+    let app = router(AppState::new(
+        Arc::new(OpenAiBackend::new(url, "tiny", "none").unwrap()),
+        Config::default(),
+    ));
     let body = json!({
         "model": model,
         "messages": [{ "role": "user", "content": "hello" }],
@@ -103,4 +103,48 @@ async fn backend_down_gives_503() {
     let (status, body) = chat("http://127.0.0.1:1", "tiny").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "no_eligible_worker");
+}
+
+#[tokio::test]
+async fn streams_from_the_model_server() {
+    let app = Router::new()
+        .route(
+            "/v1/models",
+            get(|| async { Json(json!({ "data": [{ "id": "tiny" }] })) }),
+        )
+        .route(
+            "/v1/chat/completions",
+            post(|| async {
+                concat!(
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"},\"finish_reason\":null}]}\n\n",
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\n",
+                    "data: [DONE]\n\n"
+                )
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let gateway = router(AppState::new(
+        Arc::new(OpenAiBackend::new(&url, "tiny", "none").unwrap()),
+        Config::default(),
+    ));
+    let body = json!({
+        "model": "tiny",
+        "stream": true,
+        "messages": [{ "role": "user", "content": "hello" }]
+    });
+    let request = Request::post("/v1/chat/completions")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = gateway.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8(bytes.to_vec()).unwrap();
+    assert!(text.contains(r#""content":"hel""#), "{text}");
+    assert!(text.contains(r#""content":"lo""#), "{text}");
+    assert!(text.contains(r#""finish_reason":"stop""#), "{text}");
+    assert!(text.ends_with("data: [DONE]\n\n"), "{text}");
 }

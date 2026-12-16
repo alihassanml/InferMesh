@@ -19,6 +19,8 @@ pub struct BackendRequest {
     pub max_output_tokens: u32,
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
+    /// Ask the server to send the answer piece by piece.
+    pub stream: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
