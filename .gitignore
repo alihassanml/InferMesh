@@ -12,3 +12,6 @@
 .env
 .env.*
 .DS_Store
+
+# Video production output
+/brag-output*/
